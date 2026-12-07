@@ -6,6 +6,18 @@ The framework aims to integrate physics-based simulation, robotic middleware, in
 
 Its main objective is to facilitate the development, training and evaluation of interactive robotic behaviors, with a particular focus on social interaction, collaborative games, joint attention and future Sim2Real applications.
 
+## Features
+
+- Physics-based simulation using MuJoCo.
+- GPU-accelerated reinforcement learning using MuJoCo Warp and MJLab.
+- Training and deployment of motor policies using PPO.
+- ROS 2 integration for robot communication and control.
+- WebSocket communication between ROS 2 and Godot.
+- Interactive environments using Godot Engine.
+- High-level behavior learning using Godot RL Agents.
+- Future integration with virutal reality and OpenXR.
+- Future development of social and collaborative robotic behaviors.
+
 ## System Architecture
 
 MicroDuck-HRI integrates physics-based simulation, reinforcement learning, robotic communication and interactive environments into a modular research framework for Human-Robot Interaction.
@@ -16,9 +28,9 @@ config:
   markdownAutoWrap: false
   htmlLabels: true
   flowchart:
-    wrappingWidth: 400
-    padding: 20
-    nodeSpacing: 40
+    wrappingWidth: 500
+    padding: 15
+    nodeSpacing: 50
     rankSpacing: 50
     useMaxWidth: true
     curve: linear
@@ -27,30 +39,41 @@ config:
 ---
 flowchart TD
 
-    A["<b>MicroDuck-HRI</b><br/>Open Research and Simulation Framework"]
+    A["<div style='width:380px'><b>MicroDuck-HRI</b><br/>Open Research and Simulation Framework</div>"]
 
-    A --> B["<b>Motor Learning</b><br/>MuJoCo · Warp · MJLab · PPO<br/>Initial tests completed"]
-    A --> C["<b>Social Learning</b><br/>Godot RL Agents · SB3<br/>In development"]
+    B["<div style='width:280px'><b>Motor Learning</b><br/>MuJoCo · Warp · MJLab · PPO<br/>Initial tests completed</div>"]
 
-    B <--> D["<b>ROS 2 Communication Layer</b><br/>Topics · Services · TF · ROSBridge"]
+    C["<div style='width:280px'><b>Social Learning</b><br/>Godot RL Agents · SB3<br/>In development</div>"]
+
+    D["<div style='width:380px'><b>ROS 2 Communication Layer</b><br/>Topics · Services · TF · ROSBridge</div>"]
+
+    E["<div style='width:280px'><b>MuJoCo</b><br/>Physics and Robot Control</div>"]
+
+    F["<div style='width:280px'><b>Godot</b><br/>Interactive Environments and VR</div>"]
+
+    G["<div style='width:160px'>HRI Games</div>"]
+    H["<div style='width:160px'>Joint Attention</div>"]
+    I["<div style='width:160px'>Sim2Real</div>"]
+
+    A --> B
+    A --> C
+
+    B <--> D
     C <--> D
 
-    D <--> E["<b>MuJoCo</b><br/>Physics and Robot Control"]
-    D <--> F["<b>Godot</b><br/>Interactive Environments and VR"]
+    D <--> E
+    D <--> F
 
-    E --> G["HRI Games"]
+    E --> I
+    E --> H
+    F --> H
     F --> G
 
-    E --> H["Joint Attention"]
-    F --> H
-
-    E --> I["Sim2Real"]
-
-classDef framework fill:#263238,color:#ffffff,stroke:#607d8b,stroke-width:1.5px,rx:8,ry:8
-classDef learning fill:#1e40af,color:#ffffff,stroke:#60a5fa,stroke-width:1.5px,rx:8,ry:8
-classDef communication fill:#6b21a8,color:#ffffff,stroke:#c084fc,stroke-width:1.5px,rx:8,ry:8
-classDef simulation fill:#0f766e,color:#ffffff,stroke:#5eead4,stroke-width:1.5px,rx:8,ry:8
-classDef application fill:#b45309,color:#ffffff,stroke:#fbbf24,stroke-width:1.5px,rx:8,ry:8
+    classDef framework fill:#263238,color:#ffffff,stroke:#607d8b,stroke-width:1.5px,rx:8,ry:8
+    classDef learning fill:#1e40af,color:#ffffff,stroke:#60a5fa,stroke-width:1.5px,rx:8,ry:8
+    classDef communication fill:#6b21a8,color:#ffffff,stroke:#c084fc,stroke-width:1.5px,rx:8,ry:8
+    classDef simulation fill:#0f766e,color:#ffffff,stroke:#5eead4,stroke-width:1.5px,rx:8,ry:8
+    classDef application fill:#b45309,color:#ffffff,stroke:#fbbf24,stroke-width:1.5px,rx:8,ry:8
 
     class A framework
     class B,C learning
