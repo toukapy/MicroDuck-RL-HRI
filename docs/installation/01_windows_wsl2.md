@@ -554,12 +554,629 @@ and OpenGL implementation.
 
 ---
 
-## 6. Expected Output
+## 8. Prepare the project WorkSpace
 
-## 7. Troubleshooting
+Linux repositories and Python environments should preferably be stored
+inside the Linux filesystem rather than the mounted Windows filesystem.
 
-## 8. References
+For example, use:
+
+```text
+/home/username/RL_HRI/
+```
+
+Instead of:
+
+```text
+/mnt/c/Users/username/
+```
+
+Keeping Linux projects inside the Linux filesystem can improve
+filesystem performance during package installation, compilation and
+reinforcement learning experiments.
+
+### 8.1. Create the Workspace
+
+Inside Ubuntu:
+
+```bash
+mkdir -p ~/RL_HRI
+```
+
+Enter the workspace:
+
+```bash
+cd ~/RL_HRI
+```
+
+### 8.2. Clone MicroDuck-RL-HRI
+
+If the repository has not already been downloaded, copy its HTTPS clone
+URL from GitHub and execute:
+
+```bash
+git clone <REPOSITORY_URL> MicroDuck-RL-HRI
+```
+
+Replace `<REPOSITORY_URL>` with the actual GitHub repository URL before
+executing the command.
+
+Enter the repository:
+
+```bash
+cd MicroDuck-RL-HRI
+```
+
+### 8.3. Project Directory Structure
+
+The framework will progressively create the following directory structure:
+
+```text
+RL_HRI/
+└── MicroDuck-RL-HRI/
+    ├── README.md
+    ├── docs/
+    ├── scripts/
+    │   ├── linux/
+    │   └── windows/
+    ├── external/
+    │   ├── microduck_rl/
+    │   └── microduck_ros2/
+    ├── godot/
+    ├── examples/
+    └── tests/
+```
+
+The external repositories will be downloaded during subsequent
+installation steps.
+
+| Directory | Purpose |
+| :--- | :--- |
+| `docs/` | Installation guides and tutorials |
+| `scripts/` | Automated installation and verification scripts |
+| `external/` | Third-party repositories and dependencies |
+| `godot/` | Godot projects and communication scripts |
+| `examples/` | Example applications and experiments |
+| `tests/` | Framework verification and integration tests |
+
+> [!IMPORTANT]
+> Do not share Python virtual environments between Windows and Ubuntu.
+> Each operating system requires its own compatible Python environment.
+
+### 8.4. Access Ubuntu Files from Windows
+
+To open the current Ubuntu directory in Windows File Explorer:
+
+```bash
+explorer.exe .
+```
+
+This allows users to access the Linux workspace from the Windows desktop.
 
 ---
 
-[Next Step: NVIDIA GPU and CUDA Configuration →](02_cuda_setup.md)
+## 9. Useful WSL Commands
+
+The following commands must be executed in Windows PowerShell.
+
+| Command | Description |
+| :--- | :--- |
+| `wsl --list --online` | List available Linux distributions |
+| `wsl -l -v` | List installed distributions |
+| `wsl --status` | Display WSL configuration |
+| `wsl --version` | Display installed WSL version |
+| `wsl --update` | Update WSL |
+| `wsl -d Ubuntu-24.04` | Launch Ubuntu |
+| `wsl --set-default-version 2` | Set WSL2 as the default version |
+| `wsl --terminate Ubuntu-24.04` | Stop the Ubuntu distribution |
+| `wsl --shutdown` | Stop all running WSL distributions |
+
+To exit an Ubuntu terminal normally, execute inside Ubuntu:
+
+```bash
+exit
+```
+
+> [!WARNING]
+> The `wsl --shutdown` and `wsl --terminate` commands stop running Linux
+> processes, including simulations, ROS 2 nodes and reinforcement learning
+> experiments.
+>
+> Save your work and stop active training jobs before executing them.
+
+---
+
+## 10. Troubleshooting
+
+This section documents common problems that may occur during the
+installation and configuration of WSL2.
+
+### 10.1. WSL Is Installed but No Linux Distribution Is Available
+
+When executing:
+
+```powershell
+wsl -l -v
+```
+
+Windows may display:
+
+```text
+Windows Subsystem for Linux has no installed distributions.
+```
+
+This commonly occurs when Windows has enabled the required optional
+components but has not yet completed the distribution installation.
+
+If Windows has requested a restart, restart the computer.
+
+After restarting, execute:
+
+```powershell
+wsl --install -d Ubuntu-24.04
+```
+
+Verify the result:
+
+```powershell
+wsl -l -v
+```
+
+If Ubuntu is already listed, launch the existing distribution instead
+of reinstalling it.
+
+---
+
+### 10.2. WslRegisterDistribution Failed with Error 0x80370114
+
+The following error may appear during Ubuntu initialization:
+
+```text
+WslRegisterDistribution failed with error: 0x80370114
+
+The operation could not be started because a required
+feature is not installed.
+```
+
+A similar virtualization-related startup problem may produce error
+`0x80370102`.
+
+These errors may indicate that the virtualization components required
+by WSL2 are unavailable, disabled or incorrectly configured.
+
+#### Solution 1: Verify Hardware Virtualization
+
+Open:
+
+```text
+Task Manager → Performance → CPU
+```
+
+Check that:
+
+```text
+Virtualization: Enabled
+```
+
+If virtualization is disabled, follow Section 4.
+
+#### Solution 2: Check Windows Optional Features
+
+Open administrator PowerShell.
+
+Check the Virtual Machine Platform:
+
+```powershell
+Get-WindowsOptionalFeature -Online -FeatureName VirtualMachinePlatform
+```
+
+Check the Windows Subsystem for Linux feature:
+
+```powershell
+Get-WindowsOptionalFeature -Online -FeatureName Microsoft-Windows-Subsystem-Linux
+```
+
+If Virtual Machine Platform is disabled, enable it:
+
+```powershell
+dism.exe /online /enable-feature /featurename:VirtualMachinePlatform /all /norestart
+```
+
+If the Windows Subsystem for Linux optional component is disabled,
+enable it as part of the troubleshooting process:
+
+```powershell
+dism.exe /online /enable-feature /featurename:Microsoft-Windows-Subsystem-Linux /all /norestart
+```
+
+Alternatively, allow WSL to install its required components:
+
+```powershell
+wsl --install --no-distribution
+```
+
+Restart Windows.
+
+After restarting:
+
+```powershell
+wsl --status
+```
+
+Try launching Ubuntu again:
+
+```powershell
+wsl -d Ubuntu-24.04
+```
+
+> [!NOTE]
+> The full Hyper-V Windows role is not required for WSL2.
+> WSL2 can also run on compatible Windows Home installations.
+
+---
+
+### 10.3. Virtualization Is Enabled but WSL2 Cannot Start
+
+In some cases, Task Manager reports that hardware virtualization is
+enabled, but WSL still displays a virtualization error.
+
+The Windows hypervisor may not be configured to start during boot.
+
+Open administrator PowerShell.
+
+Inspect the boot configuration:
+
+```powershell
+bcdedit /enum
+```
+
+Alternatively, filter the relevant setting:
+
+```powershell
+bcdedit /enum | findstr /i hypervisorlaunchtype
+```
+
+If the hypervisor launch type is set to:
+
+```text
+hypervisorlaunchtype    Off
+```
+
+Enable automatic hypervisor startup:
+
+```powershell
+bcdedit /set hypervisorlaunchtype auto
+```
+
+Restart the computer.
+
+Check whether the Windows hypervisor is active:
+
+```powershell
+Get-CimInstance Win32_ComputerSystem | Select-Object HypervisorPresent
+```
+
+The expected result on a functioning WSL2 host is normally:
+
+```text
+HypervisorPresent
+-----------------
+True
+```
+
+Check WSL again:
+
+```powershell
+wsl --status
+```
+
+---
+
+### 10.4. Hyper-V Host Compute Service Is Missing
+
+When executing:
+
+```powershell
+Get-Service vmcompute
+```
+
+Windows may display:
+
+```text
+Cannot find any service with service name 'vmcompute'.
+```
+
+This may indicate that some virtualization components are unavailable
+or incorrectly configured.
+
+Inspect the relevant Windows optional features:
+
+```powershell
+Get-WindowsOptionalFeature -Online | Where-Object {
+    $_.FeatureName -match "VirtualMachinePlatform|Hyper-V|Subsystem-Linux|HypervisorPlatform"
+} | Format-Table FeatureName, State
+```
+
+If Windows components appear damaged, consider running the Windows
+component repair tools.
+
+Execute in administrator PowerShell:
+
+```powershell
+DISM /Online /Cleanup-Image /RestoreHealth
+```
+
+After DISM completes, execute:
+
+```powershell
+sfc /scannow
+```
+
+Restart Windows and verify WSL again:
+
+```powershell
+wsl --status
+```
+
+> [!NOTE]
+> A missing `vmcompute` service is a diagnostic clue rather than
+> definitive proof of a particular problem.
+>
+> If the problem persists, consult Microsoft's official WSL
+> troubleshooting documentation or your system administrator.
+
+> [!CAUTION]
+> Do not use `wsl --unregister` as a routine troubleshooting command.
+> It permanently deletes the selected Linux distribution and its data.
+
+---
+
+### 10.5. Network Connection Errors Inside Ubuntu
+
+When downloading packages or external installation scripts, the
+following error may occur:
+
+```text
+curl: (28) Failed to connect to server
+```
+
+This can be caused by:
+
+- Temporary server unavailability.
+- DNS resolution problems.
+- WSL networking problems.
+- Proxy configuration.
+- VPN or organizational network restrictions.
+
+First, check whether the same website is accessible from Windows.
+
+Then, inside Ubuntu, check hostname resolution:
+
+```bash
+getent hosts github.com
+```
+
+Check GitHub connectivity:
+
+```bash
+curl -I --connect-timeout 15 https://github.com
+```
+
+Check another website:
+
+```bash
+curl -I --connect-timeout 15 https://ubuntu.com
+```
+
+| Result | Possible Cause |
+| :--- | :--- |
+| All websites fail | General networking problem |
+| Hostnames cannot be resolved | DNS configuration problem |
+| Only one website fails | Server-specific connectivity problem |
+| DNS works but connections time out | Routing, proxy or network policy problem |
+
+A WSL restart may resolve temporary networking problems.
+
+Save your work, close Ubuntu and execute in PowerShell:
+
+```powershell
+wsl --shutdown
+```
+
+Reopen Ubuntu:
+
+```powershell
+wsl -d Ubuntu-24.04
+```
+
+Repeat the connectivity checks.
+
+> [!WARNING]
+> Do not disable the Windows firewall or modify DNS settings without
+> first identifying the cause of the connectivity problem.
+
+---
+
+### 10.6. Linux Graphical Applications Do Not Open
+
+If graphical Linux applications cannot be opened, update WSL from
+PowerShell:
+
+```powershell
+wsl --update
+```
+
+Save your work and restart the WSL environment:
+
+```powershell
+wsl --shutdown
+```
+
+Reopen Ubuntu and check:
+
+```bash
+echo $DISPLAY
+```
+
+```bash
+echo $WAYLAND_DISPLAY
+```
+
+Verify OpenGL:
+
+```bash
+glxinfo -B
+```
+
+Make sure that the Windows graphics drivers are up to date.
+
+Do not manually override display environment variables unless
+diagnosing a specific display configuration problem.
+
+Headless reinforcement learning may still be possible even when
+graphical applications are unavailable.
+
+---
+
+### 10.7. Windows Python Commands Do Not Work Inside Ubuntu
+
+Executing the following command inside Ubuntu:
+
+```bash
+py -3.12 -m venv .venv
+```
+
+May produce:
+
+```text
+Command 'py' not found
+```
+
+The `py` command is commonly used as the Windows Python launcher.
+
+It is not the standard Python launcher in Ubuntu.
+
+Inside Ubuntu, use:
+
+```bash
+python3 --version
+```
+
+For a standard Linux Python virtual environment, use:
+
+```bash
+python3 -m venv .venv
+```
+
+The corresponding activation command is:
+
+```bash
+source .venv/bin/activate
+```
+
+In Windows PowerShell, the corresponding commands are:
+
+```powershell
+py -3.12 -m venv .venv
+```
+
+```powershell
+.\.venv\Scripts\Activate.ps1
+```
+
+> [!IMPORTANT]
+> Installing the Ubuntu package `pythonpy` does not install the
+> Windows Python launcher.
+
+The MicroDuck RL installation tutorial will use `uv` to manage its
+Python version and virtual environment independently.
+
+---
+
+## 11. Completion Checklist
+
+Before proceeding to the next installation tutorial, verify that the
+following requirements have been completed:
+
+### Windows Configuration
+
+- [ ] Hardware virtualization is enabled.
+- [ ] Virtual Machine Platform is available.
+- [ ] WSL is installed.
+- [ ] WSL has been updated.
+- [ ] Ubuntu uses WSL2.
+
+### Ubuntu Configuration
+
+- [ ] Ubuntu 24.04 LTS is installed.
+- [ ] Ubuntu starts successfully.
+- [ ] A Linux username and password have been configured.
+- [ ] Ubuntu packages have been updated.
+- [ ] Git is available.
+- [ ] curl is available.
+- [ ] Basic development tools are installed.
+
+### Development Environment
+
+- [ ] Ubuntu can access external repositories over HTTPS.
+- [ ] The MicroDuck-HRI workspace has been created.
+- [ ] The difference between PowerShell and Bash is understood.
+- [ ] Graphical application support has been checked (optional).
+
+The following components will be configured in subsequent tutorials:
+
+| Component | Installation Step |
+| :--- | :--- |
+| NVIDIA GPU and CUDA | Step 02 |
+| MicroDuck and MuJoCo | Step 03 |
+| MJLab and Reinforcement Learning | Step 04 |
+| ROS 2 | Step 05 |
+| ROSBridge | Step 06 |
+| Godot | Step 07 |
+| Godot and ROS 2 Communication | Step 08 |
+| Godot RL Agents | Step 09 |
+
+---
+
+## 12. References
+
+- [Microsoft Learn — Install WSL](https://learn.microsoft.com/windows/wsl/install)
+- [Microsoft Learn — Basic Commands for WSL](https://learn.microsoft.com/windows/wsl/basic-commands)
+- [Microsoft Learn — Troubleshooting WSL](https://learn.microsoft.com/windows/wsl/troubleshooting)
+- [Microsoft Learn — Run Linux GUI Applications with WSL](https://learn.microsoft.com/windows/wsl/tutorials/gui-apps)
+- [Microsoft Learn — Working Across Windows and Linux File Systems](https://learn.microsoft.com/windows/wsl/filesystems)
+- [Ubuntu — Official Website](https://ubuntu.com/)
+- [ROS 2 Jazzy Documentation](https://docs.ros.org/en/jazzy/)
+
+---
+
+## 13. Next Step
+
+After successfully installing and configuring WSL2, the next step is
+to configure NVIDIA GPU access from Ubuntu.
+
+This will allow the Linux environment to use the GPU for:
+
+- PyTorch computation.
+- NVIDIA Warp.
+- MuJoCo Warp.
+- Parallel simulation environments.
+- Reinforcement learning with MJLab.
+- PPO policy training.
+
+> [!IMPORTANT]
+> Do not install Linux NVIDIA display drivers inside WSL2.
+> WSL2 uses the compatible NVIDIA driver installed on the Windows host.
+>
+> Follow Step 02 before installing GPU-accelerated simulation and
+> reinforcement learning dependencies.
+
+---
+
+| Previous | Home | Next |
+| :--- | :---: | ---: |
+| — | [Main README](../../README.md) | [Step 02 — NVIDIA GPU and CUDA Configuration →](02_cuda_setup.md) |
+
+---
+
+**MicroDuck-RL-HRI** — Open Research and Simulation Framework for Human-Robot Interaction.
