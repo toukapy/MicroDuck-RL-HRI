@@ -85,6 +85,24 @@ flowchart TD
 > **Note:** This diagram represents the target architecture of MicroDuck-HRI.
 > Some components and integrations are still under development.
 
+MuJoCo acts as the primary physics simulator, while ROS 2 provides communication between the different components. Godot is intended to provide interactive environments, graphical visualization and future virtual reality capabilities.
+
+## Installatio Guide
+
+The installation process is divided into several steps, follow them in order:
+
+| Step | Documentation | Status |
+| :---: | :--- | :--- |
+| 01 | [Windows and WSL2 Setup](docs/installation/01_windows_wsl2.md) | ✅ Tested |
+| 02 | [NVIDIA GPU and CUDA Configuration](docs/installation/02_cuda_setup.md) | ✅ Tested |
+| 03 | [MicroDuck and MuJoCo Installation](docs/installation/03_mujoco_microduck.md) | ✅ Tested |
+| 04 | [Reinforcement Learning with MJLab](docs/installation/04_reinforcement_learning.md) | ✅ Initial tests completed |
+| 05 | [ROS 2 Integration](docs/installation/05_ros2_setup.md) | 🟡 Partially tested |
+| 06 | [ROSBridge Installation](docs/installation/06_rosbridge.md) | ✅ Tested |
+| 07 | [Godot Installation](docs/installation/07_godot_setup.md) | ✅ Tested |
+| 08 | [Godot and ROS 2 Communication](docs/installation/08_godot_ros2_bridge.md) | 🟡 In development |
+| 09 | [Godot RL Agents](docs/installation/09_godot_rl_agents.md) | 🟡 In development |
+
 
 
 
