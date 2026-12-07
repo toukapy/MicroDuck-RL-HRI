@@ -126,7 +126,9 @@ username@computer:~$
 
 ### Differences Between Windows and Ubuntu
 
-
+| Operation | Windows PowerShell | Ubuntu Bash |
+| :--- | :--- | :--- |
+| Display current directory | `Get-Location` | `pwd` |
 
 ## 3. Installation
 
