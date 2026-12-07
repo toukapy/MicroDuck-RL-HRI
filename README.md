@@ -120,4 +120,27 @@ The installation process is divided into several steps, follow them in order:
 | ONNX | Policy deployment |
 | OpenXR | Future virtual reality integration |
 
+## External Projects and Acknowledgements
 
+This framework builds upon several existing open-source projects:
+
+-  https://github.com/pollen-robotics/microduck_rl.git
+-  https://github.com/Arjunros/microduck_ros2.git
+-  https://github.com/adityakamath/microduck_description.git
+-  https://github.com/google-deepmind/mujoco.git
+-  https://github.com/google-deepmind/mujoco_warp.git
+-  https://github.com/mujocolab/mjlab.git
+-  https://github.com/edbeeching/godot_rl_agents.git
+-  https://github.com/RobotWebTools/rosbridge_suite.git
+
+MicroDuck-RL-HRI is an independent research integration project and is not an official Pollen Robotics product.
+
+Third-party software, robot models and pretrained policies remain subject to their respective licenses.
+
+## Contributing
+
+Contributions, suggestions, bug reports and new experimental environments are welcome.
+
+## Citation
+
+Citation information will be provided as the framework develops.
