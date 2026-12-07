@@ -103,6 +103,21 @@ The installation process is divided into several steps, follow them in order:
 | 08 | [Godot and ROS 2 Communication](docs/installation/08_godot_ros2_bridge.md) | 🟡 In development |
 | 09 | [Godot RL Agents](docs/installation/09_godot_rl_agents.md) | 🟡 In development |
 
+## Technologies
 
+| Technology | Purpose |
+| :---: | :--- |
+| MuJoCo | Physics simulation |
+| MuJoCo Warp | GPU-accelerated simulation |
+| MJLab | Motor policy training |
+| PyTorch | Neural network training |
+| PPO | Reinforcement learning |
+| ROS 2 | Robot communication |
+| ROSBridge | WebSocket communication |
+| Godot | Interactive environments |
+| Godot RL Agents | High-level reinforcement learning |
+| Stable Baselines 3 | Reinforcement learning algorithms |
+| ONNX | Policy deployment |
+| OpenXR | Future virtual reality integration |
 
 
