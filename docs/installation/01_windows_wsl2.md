@@ -382,10 +382,177 @@ sudo apt upograde -y
 
 ### 6.3. Install Basic Development Tools
 
+Install the tools required by the following installation tutorials:
 
+```bash
+sudo apt install -y \
+    git \
+    curl \
+    ca-certificates \
+    build-essential
+```
 
+| Package | Purpose |
+| :--- | :--- |
+| `git` | Download and manage Git repositories |
+| `curl` | Download files and access HTTP endpoints |
+| `ca-certificates` | Verify HTTPS connections |
+| `build-essential` | Compile software and native dependencies |
 
-## 5. Verification
+Additional simulation, Python and ROS 2 dpeendencies willl be installed in subsequent tutorials.
+
+---
+
+## 7. Verify the Installation
+
+### 7.1. Verify WSL2 from Windows
+
+Open a separate PowerShell terminal and execute:
+
+```powershell
+wsl -l -v
+```
+
+Expected output:
+
+```text
+  NAME            STATE           VERSION
+* Ubuntu-24.04    Running         2
+```
+
+The `STATE` field may also display `Stopped` when Ubuntu is not running.
+
+The important value is:
+
+```text
+VERSION: 2
+```
+If Ubuntu is using WSL1, convert it using:
+
+```powershell
+wsl --set-version Ubuntu-24.04 2
+```
+Back up important data before converting an existing distirbution.
+
+Check the installed WSL version:
+
+```powershell
+wsl --version
+```
+Check the current WSL configuration:
+
+```powershell
+wsl --status
+```
+
+### 7.2. VErify the Ubuntu Distribution
+
+Inside Ubuntu, execute:
+
+```bash
+cat /etc/os-release
+```
+The output should identify Ubuntu 24.04 LTS.
+
+Check the Linux kernel:
+
+```bash
+uname -r
+```
+The kernel name will typically contain a string similar to:
+
+```text
+microsoft-standard-WSL2
+```
+Check teh system architecture:
+
+```bash
+uname -m
+```
+For the recommended installation workflow, the expected result is:
+
+```text
+x86_64
+```
+
+### 7.3. Verify Development Tools
+
+```bash
+git --version
+```
+
+```bash
+curl --version
+```
+
+```bash
+gcc --version
+```
+Each command should display its corresponding installed version.
+
+### 7.4. Verify Internet Connectivity
+
+Several components of MicroDuck-RL-HRI must be downloaded from external repositories.
+
+Check HTTPS connectivity to GitHub:
+
+```bash
+curl -I --connect-timeout 15 https://github.com
+```
+An HTTP response indicates that GitHub is reachable.
+
+If the command fails or times out, refer to Section 10.5.
+
+### 7.5. Verify Graphical Application Support
+
+WSL supports Linux graphical applications through WSLg.
+
+This functionality is useful for opening the native MuJoCo viewer
+directly from Ubuntu.
+
+Check the display environment variables:
+
+```bash
+echo $DISPLAY
+```
+
+```bash
+echo $WAYLAND_DISPLAY
+```
+
+Typical output:
+
+```text
+:0
+```
+
+```text
+wayland-0
+```
+
+Install the OpenGL diagnostic tools:
+
+```bash
+sudo apt install -y mesa-utils
+```
+
+Check the OpenGL configuration:
+
+```bash
+glxinfo -B
+```
+
+This command displays information about the available graphics renderer
+and OpenGL implementation.
+
+> [!NOTE]
+> Graphical rendering and CUDA computation are different capabilities.
+> A successful OpenGL check does not guarantee that PyTorch or NVIDIA
+> Warp can access the GPU.
+>
+> GPU configuration will be covered in Step 02.
+
+---
 
 ## 6. Expected Output
 
