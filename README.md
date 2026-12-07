@@ -11,7 +11,8 @@ Its main objective is to facilitate the development, training and evaluation of 
 MicroDuck-HRI integrates physics-based simulation, reinforcement learning, robotic communication and interactive environments into a modular research framework for Human-Robot Interaction.
 
 ```mermaid
-"flowchart":{
+%%{init: {
+    "flowchart": {
         "padding": 25,
         "nodeSpacing": 60,
         "rankSpacing": 65
@@ -19,6 +20,8 @@ MicroDuck-HRI integrates physics-based simulation, reinforcement learning, robot
     "themeVariables": {
         "fontSize": "18px"
     }
+}}%%
+flowchart TD
 
     A["<b>MicroDuck-HRI</b><br/>Open Research and Simulation Framework"]
 
