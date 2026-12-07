@@ -164,9 +164,152 @@ If virtualization is already enabled, continue to Section 5.
 
 ### 4.2 Enable Virtualization in BIOS/UEFI
 
+If virtualization is disabled, it must be anebled in the computer's BIOS or UEFI firmware settings.
+
+The setting depends on the processor manufacturer.
+
+| Processor | Common Virtualization Setting |
+| :--- | :--- |
+| Intel | Intel Virtualization Technology |
+| Intel | VT-x |
+| Intel | VMX |
+| AMD | SVM Mode |
+| AMD | AMD-V |
+
+These settings are commonly located under:
+
+- Advanced Settings
+- CPU Configuration
+- CPU features
+- Advanced CPU Configuration
+
+On Windows 11, UEFI settings may also be accessed through:
+
+```text
+Settings
+    → System
+        → Recovery
+            → Advanced startup
+                → Restart now
+                    → Troubleshoot
+                        → Advanced options
+                            → UEFI Firmware Settings
+```
+
+Enable hardware virtualization, save the chnages and restart the computer.
+
+After restarting, verify the virtualization status again using Task Manager.
+
+> [!CAUTION]
+> BIOS and UEFI menus differ between motherboard manufacturers.
+> Do not modify unrelated firmware settings.
+
+---
+
+## 5. Install WSL2 and Ubuntu
+
+### 5.1. Open Powershell as Administrator
+
+Open the Windows Start menu and search for: 
+
+```text
+PowerShell
+```
+Right-click the application and select:
+
+```text
+Run as administrator
+```
+Alternatively, open Windows Terminal as administrator and select a PowerShell tab.
+
+### 5.2. Check Existing WSL Distribution
+
+Execute:
+
+```powershell
+wsl --liost --verbose
+```
+Alternatively:
+
+```powershell
+wsl -l -v
+```
+If WSL and Ubuntu are already installed, the output may look similar to:
+
+```text
+  NAME            STATE           VERSION
+* Ubuntu-24.04    Stopped         2
+```
+If Ubuntu 24.04 is laready installed and uses WSL2, skip to Section 6.
+
+If not Linux distributions are installed, continue with the following steps.
+
+## 5.3. List Available Linux Distribution
+
+Execute:
+
+```powershell
+wsl --list --online
+```
+
+Example output:
+
+```text
+NAME             FRIENDLY NAME
+Ubuntu           Ubuntu
+Ubuntu-24.04     Ubuntu 24.04 LTS
+Ubuntu-22.04     Ubuntu 22.04 LTS
+Debian           Debian GNU/Linux
+```
+The available distributions may vary depending on the installed WSL version and the current Microsoft distribution catalog.
+
+For MicroDuck-RL-HRI, select:
+
+```text
+Ubuntu-24.04
+```
+
+### 5.4. Install Ubuntu 24.04 LTS
+
+Execute the following command in administrator PowerShell:
+
+```powershell
+wsl --install -d Ubuntu-24.04
+```
+Windows will enable the required optional components, download ubuntu and prepare the Linux environment.
+
+During installation, Windows may display messages such as:
+
+```text
+Installing optional Windows component:
+VirtualMachinePlatform
+```
+Followed by:
+
+```text
+The requested operation completed succesfully.
+Changes will not be effective until the system is rebooted.
+```
+
+> [!IMPORTANT]
+> If windows requests a restart, restart the computer before continuing.
+>
+> At this stage, Windows may have enabled the virutalization components without completing the Ubuntu installation.
+
+After restarting, check whether Ubuntu is installed:
+
+```powershell
+wsl -l -v
+```
+If no distribution is available, repeat:
+
+```powershell
+wsl --install -d Ubuntu-24.04
+```
+
+## 5.5. Alternative Download Method
 
 
-## 3. Installation
 
 ## 4. Configuration
 
