@@ -148,6 +148,51 @@ Therefore, a complete system-wide CUDA Toolkit installation is not necessarily r
 
 ## 4. Install or Update NVIDIA Drivers
 
+All the instructions in this section must be performed on the **Windows host**, not inside Ubuntu.
+
+### 4.1. Identify the Installed GPU
+
+Open Windows Task Manager:
+
+```text
+Ctrl + Shift + Esc
+```
+Navigate to:
+
+```text
+Performance → GPU
+```
+The name of the installed graphics card should appear at the top of the GPU performance panel.
+
+Alternatively, open PowerShell and execute:
+
+```powershell
+Get-CimInstance Win32_VideoController |
+    Select-Object Name, DriverVersion
+```
+Example output:
+
+```text
+Name                         DriverVersion
+----                         -------------
+NVIDIA GeForce RTX 4070 Ti    <driver-version>
+```
+
+### 4.2. Check the current NVIDIA Driver
+
+Open PowerShell and execute:
+
+```powershell
+nvidia-smi
+```
+If the NVIDIA driver is correctly installed, the command should display information about: NVIDIA GPU model, installed driver version, CUDA compatibility version, available GPU memory, GPU utilization, and running GPU processes.
+
+The actual values will depend on the installed hardware and driver.
+
+If `nvidia-smi` works and the driver meets the requirements of the project dependencies, a driver update may not be necessary.
+
+### 4.3. Download the NVIDIA Driver
+
 
 
 ## 5. Verification
