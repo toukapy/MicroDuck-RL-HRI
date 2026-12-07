@@ -13,9 +13,10 @@ MicroDuck-HRI integrates physics-based simulation, reinforcement learning, robot
 ```mermaid
 %%{init: {
     "flowchart": {
-        "padding": 70,
-        "nodeSpacing": 60,
-        "rankSpacing": 65
+        "padding": 30,
+        "nodeSpacing": 70,
+        "rankSpacing": 75,
+        "useMaxWidth": true
     },
     "themeVariables": {
         "fontSize": "18px"
