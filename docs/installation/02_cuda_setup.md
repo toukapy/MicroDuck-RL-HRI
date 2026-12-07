@@ -229,9 +229,51 @@ nvidia-smi
 
 ## 5. Update the WSL2 Environment
 
+Open Windows PowerShell.
+
+Check the installed WSL version:
+
+```powershell
+wsl --version
+```
+Update WSL:
+
+```powershell
+wsl --update
+```
+Verify the installed Linux distributions:
+
+```powershell
+wsl -l -v
+```
+Expected output:
+
+```text
+  NAME            STATE           VERSION
+* Ubuntu-24.04    Stopped         2
+```
+The Ubuntu distribution must use WSL version 2.
+
+Restart the WSL environment to ensure that it uses the updated configuration.
+
+```powershell
+wsl --shutdown
+```
+Launch Ubuntu again:
+
+```powershell
+wsl -d Ubuntu-24.04
+```
+
+> [!WARNING]
+> The `wsl --shutdown` command terminates all running WSL processes.
+> Save your work and stop any active simulations or trainign jobs before executing this command.
+
+---
+
+## 6. Verify GPU Access from Ubuntu
 
 
-## 6. Expected Output
 
 ## 7. Troubleshooting
 
