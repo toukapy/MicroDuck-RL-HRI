@@ -150,6 +150,20 @@ WSL2 requires hardware virtualization to execute its lightweight Linux Virtual m
 
 ### 4.1. Check Virtualization Status
 
+1. Press `Ctrl + Shift + Esc` to open the Windows Task Manager.
+2. Select the **Performance** tab.
+3. Select **CPU**.
+4. Locate the **Virtualization** field.
+
+The expected result is:
+
+```text
+Virtualization: Enabled
+```
+If virtualization is already enabled, continue to Section 5.
+
+### 4.2 Enable Virtualization in BIOS/UEFI
+
 
 
 ## 3. Installation
