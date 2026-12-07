@@ -193,9 +193,43 @@ If `nvidia-smi` works and the driver meets the requirements of the project depen
 
 ### 4.3. Download the NVIDIA Driver
 
+If the driver is missing, outdated or incompatible, visit:
+
+- [NVIDIA Driver Downloads](https://www.nvidia.com/Download/index.aspx)
+- [NVIDIA CUDA on WSL](https://developer.nvidia.com/cuda/wsl)
+
+Select the corresponding GPU model and Windows operating system.
+
+For supported GeForce GPUs, both Game Ready Drivers and Studio Drivers can provide CUDA suport.
+
+| Driver | Intended Use |
+| :--- | :--- |
+| Game Ready Driver | Gaming and general GPU workloads |
+| Studio Driver | Creative, development and professional workloads |
+
+Either driver family may be suitable, provided the selected version supports the CUDA requirements of the project.
+
+### 4.4. Install the Driver
+
+1. Download the appropriate NVIDIA Windows driver.
+2. Execute the installation program.
+3. Follow the NVIDIA installation instructions.
+4. Restart Windows if requested.
+
+After installation, verify the driver again:
+
+```powershell
+nvidia-smi
+```
+
+> [!NOTE]
+> If a compatible driver is already installed, there is no need to reinstall it solely for MicroDuck-RL-HRI.
+
+---
+
+## 5. Update the WSL2 Environment
 
 
-## 5. Verification
 
 ## 6. Expected Output
 
