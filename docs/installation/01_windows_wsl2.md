@@ -309,9 +309,81 @@ wsl --install -d Ubuntu-24.04
 
 ## 5.5. Alternative Download Method
 
+If Ubuntu cannot be downloaded through the default installation method, try downloading it directly:
+
+```powershell
+wsl --install --web-download -d Ubuntu-24.04
+```
+
+### 5.6. Update WSL
+
+Once WSL is installed, execute:
+
+```powershell
+wsl --update
+```
+Set WSL2 as the default version for future distirbutions:
+
+```powershell
+wsl --set-default-version 2
+```
+Check the WSL configuration:
+
+```powershell
+wsl --status
+```
+The default version should be:
+
+```text
+Default Version: 2
+```
+
+> [!NOTE]
+> Setting WSL2 as the default version does not automatically convert existing WSL1 distributions.
+
+---
+
+## 6. Initialize Ubuntu
+
+### 6.1. Launch Ubuntu
+
+Open Ubuntu 24.04 from the Windows Start menu.
+
+Alternatively, execute the following command in PowerShell:
+
+```powershell
+wsl -d Ubuntu-24.04
+```
+During the first execution, Ubuntu will complete its intiialization and request a Linux username. Choose a username for your Ubuntu environment, and later, choose a password.
+
+> [!NOTE]
+> The password will not be displayed while typing. This is normal behavior in Linux terminals.
+
+After completing the initialization, the terminal should display a prompt similar to:
+
+```text
+username@computer:~$
+```
+
+### 6.2. Update Ubuntu
+
+From this point, execute the following commands inside the **Ubuntu terminal**, not PowerShell.
+
+Update the package index:
+
+```bash
+sudo apt update
+```
+Upgrade installed packages:
+
+```bash
+sudo apt upograde -y
+```
+
+### 6.3. Install Basic Development Tools
 
 
-## 4. Configuration
+
 
 ## 5. Verification
 
