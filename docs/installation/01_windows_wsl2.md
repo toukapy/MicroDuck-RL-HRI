@@ -129,6 +129,28 @@ username@computer:~$
 | Operation | Windows PowerShell | Ubuntu Bash |
 | :--- | :--- | :--- |
 | Display current directory | `Get-Location` | `pwd` |
+| List files | `Get-Children` | `ls` |
+| Create a directory | `mkdir` | `mkdir` |
+| Environment variables | `$env:VARIABLE` | `$VARIABLE` |
+| Home directory | `$HOME` | `~` |
+| Python launcher | `py` | `python3` |
+| Python virtual environment | `.venv\Scripts\` | `.venv/bin/` |
+| Path separator | `\` | `/` |
+
+> [!WARNING]
+> Do not execute Windows-specific commands inside Ubuntu or Linux-specific commands directly inside PowerShell.
+>
+> Always check the terminal indicated in each tutorial before executing a command.
+
+---
+
+## 4. Check Hardware Virtualization
+
+WSL2 requires hardware virtualization to execute its lightweight Linux Virtual machine.
+
+### 4.1. Check Virtualization Status
+
+
 
 ## 3. Installation
 
