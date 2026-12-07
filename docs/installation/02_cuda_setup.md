@@ -273,12 +273,159 @@ wsl -d Ubuntu-24.04
 
 ## 6. Verify GPU Access from Ubuntu
 
+From this point, execute the following commands inside the **Ubuntu terminal**, not Windows PowerShell.
 
+### 6.1. Check NVIDIA GPU Availability
 
-## 7. Troubleshooting
+Execute:
 
-## 8. References
+```bash
+nvidia-smi
+```
+The GPU displayed inside Ubuntu should correspond to the NVIDIA GPU installed on the Windows host.
+
+If this command works, WSL2 can access the NVIDIA management interface.
+
+### 6.2. Check GPU Information
+
+Display the GPU name, driver version and total memory:
+
+```bash
+nvidia-smi \
+  --query-gpu=name,driver_version,memory.total \
+  --format=csv
+```
+Example output:
+
+```text
+name, driver_version, memory.total [MiB]
+NVIDIA GeForce RTX 4070 Ti, XXX.XX, 12282 MiB
+```
+Display the available GPU devices:
+
+```bash
+nvidia-smi -L
+```
+
+Example:
+
+```text
+GPU 0: NVIDIA GeForce RTX 4070 Ti (UUID: GPU-...)
+```
+
+### 6.3. Alternative NVIDIA-SMI location
+
+If Ubuntu cannot find `nvidia-smi`, check the WSL library directory:
+
+```bash
+ls /usr/lib/wsl/lib/
+```
+Try execulting:
+
+```bash
+/usr/lib/wsl/lib/nvidia-smi
+```
+If this command works, add the directory to the current shell PATH:
+
+```bash
+export PATH="/usr/lib/wsl/lib:$PATH"
+```
+To make this configuration persistent:
+
+```bash
+echo 'export PATH="/usr/lib/wsl/lib:$PATH"' >> ~/.bashrc
+```
+Reload the shell configuration:
+
+```bash
+source ~/.bashrc
+```
+Verify:
+
+```bash
+nvidia-smi
+```
+Only modify the PATH if `nvidia-smi` works using its full path.
+
+### 6.4. VErify the WSL GPU Device
+
+Check whether the WSL GPU interface is available:
+
+```bash
+ls -l /dev/dxg
+```
+The expected result is a device entry corresponding to:
+
+```text
+/dev/dxg
+```
+This device is part of the WSL GPU virtualization infrastructure.
+
+Check whether the CUDA driver librayr is available:
+
+```bash
+ls -l /usr/lib/wsl/lib/libcuda.so*
+```
+The output should contain one or more CUDA driver library files.
+
+> [!NOTE]
+> A successful `nvidia-smi` check confirms GPU visibility but does not independently guarantee that every CUDA application will work.
+>
+> Additional CUDA initialization and computation checks are described in subsequent sections.
 
 ---
 
-[Next Step: MicroDuck and MuJoCo Installation →](03_mujoco_microduck.md)
+
+## 7. Completion Checklist
+
+Before proceeding to the next tutorial, verify the following
+requirements.
+
+### Windows GPU Configuration
+
+- [ ] A CUDA-compatible NVIDIA GPU is installed.
+- [ ] The NVIDIA Windows driver is installed.
+- [ ] NVIDIA-SMI works from Windows PowerShell.
+- [ ] The NVIDIA driver satisfies the project requirements.
+
+### WSL2 Configuration
+
+- [ ] Ubuntu uses WSL2.
+- [ ] WSL has been updated.
+- [ ] Ubuntu starts successfully.
+- [ ] NVIDIA-SMI works from Ubuntu.
+- [ ] The correct NVIDIA GPU is detected.
+- [ ] GPU memory information is available.
+- [ ] The CUDA driver library is available.
+- [ ] CUDA Driver API initialization succeeds.
+- [ ] No conflicting NVIDIA Linux display driver has been installed.
+
+---
+
+## 15. References
+
+### NVIDIA
+
+- [NVIDIA Driver Downloads](https://www.nvidia.com/Download/index.aspx)
+- [CUDA on WSL User Guide](https://docs.nvidia.com/cuda/wsl-user-guide/)
+- [NVIDIA CUDA on WSL](https://developer.nvidia.com/cuda/wsl)
+- [CUDA Toolkit Downloads](https://developer.nvidia.com/cuda-downloads)
+- [CUDA Compatibility Documentation](https://docs.nvidia.com/deploy/cuda-compatibility/)
+- [CUDA Driver API Documentation](https://docs.nvidia.com/cuda/cuda-driver-api/)
+- [NVIDIA System Management Interface](https://developer.nvidia.com/system-management-interface)
+- [NVIDIA Warp Documentation](https://nvidia.github.io/warp/)
+
+### Microsoft
+
+- [Enable NVIDIA CUDA on WSL2](https://learn.microsoft.com/windows/ai/directml/gpu-cuda-in-wsl)
+- [GPU-Accelerated Machine Learning Training in WSL](https://learn.microsoft.com/windows/wsl/tutorials/gpu-compute)
+- [Run Linux GUI Applications with WSL](https://learn.microsoft.com/windows/wsl/tutorials/gui-apps)
+- [WSL Troubleshooting](https://learn.microsoft.com/windows/wsl/troubleshooting)
+
+---
+
+| Previous | Home | Next |
+| :--- | :---: | ---: |
+| [← Step 01 — Windows and WSL2 Setup](01_windows_wsl2.md) | [Main README](../../README.md) | [Step 03 — MicroDuck and MuJoCo Installation →](03_mujoco_microduck.md) |
+
+**MicroDuck-RL-HRI** — Open Research and Simulation Framework for Human-Robot Interaction.
