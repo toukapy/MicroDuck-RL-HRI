@@ -55,7 +55,40 @@ At the end of this tutorial, Ubuntu should be running under WSL2 and ready for t
 
 ## 2. Requirements
 
+### Hardware Requirements
 
+| Component | Recommended Configuration |
+| :--- | :--- |
+| CPU | Intel or AMD processor with hardware virtualization and SLAT support |
+| Architecture | x86-64 |
+| RAM | 16 GB minimum recommended |
+| RAM for larger experiments | 32 GB or more |
+| Storage | At least 50 GB of available disk space for the complete framework |
+| GPU | CUDA-capable NVIDIA GPU for GPU-accelerated motor training |
+| Internet connection | Required |
+
+### Software Requirements
+
+| Software | Recommended Version |
+| :--- | :--- |
+| Windows | Windows 11 |
+| WSL | WSL2 |
+| Linux distribution | Ubuntu 24.04 LTS |
+| Terminal | Windows PowerShell or Windows Terminal |
+
+Administrator permissions are required to enable Windows optional components and install WSL2.
+
+> [!NOTE]
+> The hardware specifications above are recommendations for the complete MicroDuck-RL-HRI framework rather than official minimum requirements for WSL2 itself.
+
+> [!IMPORTANT]
+> An NVIDIA GPU is not required to install WSL2. However, the GPU-accelerated reinforcement learning workflow described in later tutorials requires a compatible NVIDIA GPU.
+
+Ubuntu 24.04 LTS is recommended because it provides a suitable baseline for ROS 2 Jazzy and the dependencies used throughout this framework.
+
+Other Linux distributions and Ubuntu versions may also work, but they have not been systematically validated with this installation workflow.
+
+---
 
 ## 3. Installation
 
