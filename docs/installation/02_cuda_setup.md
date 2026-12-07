@@ -51,9 +51,78 @@ The Python-specific CUDA dependecies wil be installed duyring the MicroDuck RL i
 
 ## 2. Requirements
 
+### 2.1. Hardware Requirements
+
+The amount of GPU memory required depends on the complexity of the simulation, the neural network architecture and the number of parallel environments.
+
+Examples of NVIDIA GPUs suitable for experimentation include:
+
+| GPU | Typical VRAM |
+| :--- | :--- |
+| NVIDIA RTX 3060 | 12 GB |
+| NVIDIA RTX 4060 Ti | 8 GB / 16 GB |
+| NVIDIA RTX 4070 | 12 GB |
+| NVIDIA RTX 4070 Ti | 12 GB |
+| NVIDIA RTX 4070 Ti SUPER | 16 GB |
+| NVIDIA RTX 4080 | 16 GB |
+| NVIDIA RTX 4090 | 24 GB |
+
+> [!NOTE]
+> These GPUs are examples rather than an exhaustive compatibility list.
+> Actual compatibility depends on the CUDA, PyTorch, NVIDIA Warp and MuJoCo Warp versions required by the project.
+
+## 3. Understanding GPU Acceleration in WSL2
+
+Unlike a conventional Linux installation, WSL2 does not require the installation of a separate NVIDIA Linux display driver.
+
+The physical GPU is managed by the NVIDIA driver installed on Windows. WSL2 provides Linux applications with access to the GPU throuhg its GPU virtualization infrastructure.
+
+```mermaid
+---
+config:
+  markdownAutoWrap: false
+  flowchart:
+    wrappingWidth: 400
+    padding: 20
+    nodeSpacing: 40
+    rankSpacing: 45
+---
+flowchart TD
+
+    A["<b>Windows Host</b><br/>NVIDIA GPU Driver"]
+
+    A <--> B["<b>WSL2</b><br/>GPU Virtualization"]
+
+    B <--> C["<b>Ubuntu</b><br/>CUDA Driver Interface"]
+
+    C --> D["<b>PyTorch</b><br/>Neural Network Training"]
+    C --> E["<b>NVIDIA Warp</b><br/>GPU Computation"]
+    
+    E --> F["<b>MuJoCo Warp</b><br/>Parallel Physics Simulation"]
+
+    D --> G["<b>MJLab</b><br/>Reinforcement Learning"]
+    F --> G
+
+    G --> H["<b>MicroDuck RL</b><br/>Motor Policy Training"]
+
+    classDef host fill:#263238,color:#ffffff,stroke:#607d8b,stroke-width:1.5px
+    classDef system fill:#1e40af,color:#ffffff,stroke:#60a5fa,stroke-width:1.5px
+    classDef compute fill:#6b21a8,color:#ffffff,stroke:#c084fc,stroke-width:1.5px
+    classDef simulation fill:#0f766e,color:#ffffff,stroke:#5eead4,stroke-width:1.5px
+    classDef learning fill:#b45309,color:#ffffff,stroke:#fbbf24,stroke-width:1.5px
+
+    class A host
+    class B,C system
+    class D,E compute
+    class F simulation
+    class G,H learning
+```
+
+### 3.1. NVIDIA Driver, CUDA toolkit and CUDA Runtime
+
+These components have different purposes.
 
 
-## 3. Installation
 
 ## 4. Configuration
 
