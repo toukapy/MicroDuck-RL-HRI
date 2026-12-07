@@ -19,8 +19,9 @@ config:
     wrappingWidth: 400
     padding: 20
     nodeSpacing: 40
-    rankSpacing: 45
+    rankSpacing: 50
     useMaxWidth: true
+    curve: linear
   themeVariables:
     fontSize: "16px"
 ---
