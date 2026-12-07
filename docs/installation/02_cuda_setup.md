@@ -122,9 +122,33 @@ flowchart TD
 
 These components have different purposes.
 
+| Component | Description | Required at this stage |
+| :--- | :--- | :---: |
+| NVIDIA Windows Driver | Provides access to the physical GPU | Yes |
+| WSL2 GPU Interface | Exposes GPU capabilities to Linux applications | Yes |
+| CUDA Driver API | Allows applications to communicate with CUDA-capable devices | Yes |
+| CUDA Toolkit | Development tools, headers, libraries and CUDA compiler | Optional |
+| CUDA Runtime | Libraries required to execute CUDA applications | Yes, when running CUDA applications |
+| cuDNN | GPU-accelerated deep learning primitives | Application-dependent |
+| PyTorch | Neural network training framework | Installed in Step 03 |
+| NVIDIA Warp | GPU-accelerated computation framework | Installed in Step 03 |
+| MuJoCo Warp | GPU-accelerated physics simulation | Installed in Step 03 |
+
+Many Python packages provide or declare the CUDA runtime libraries required by their applications.
+
+Therefore, a complete system-wide CUDA Toolkit installation is not necessarily required to run PyTorch, NVIDIA Warp or MuJoCo Warp.
+
+> [!CAUTION]
+> Do not install an NVIDIA Linux display driver inside WSL2.
+>
+> WSL2 uses the compatible NVIDIA driver installed on the Windows host.
+> Installing another driver inside Ubuntu may interfere with the GPU virtualization infrastructure.
+
+---
+
+## 4. Install or Update NVIDIA Drivers
 
 
-## 4. Configuration
 
 ## 5. Verification
 
