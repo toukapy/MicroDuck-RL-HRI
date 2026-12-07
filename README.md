@@ -11,17 +11,19 @@ Its main objective is to facilitate the development, training and evaluation of 
 MicroDuck-HRI integrates physics-based simulation, reinforcement learning, robotic communication and interactive environments into a modular research framework for Human-Robot Interaction.
 
 ```mermaid
-%%{init: {
-    "flowchart": {
-        "padding": 30,
-        "nodeSpacing": 70,
-        "rankSpacing": 75,
-        "useMaxWidth": true
-    },
-    "themeVariables": {
-        "fontSize": "18px"
-    }
-}}%%
+---
+config:
+  markdownAutoWrap: false
+  htmlLabels: true
+  flowchart:
+    wrappingWidth: 400
+    padding: 20
+    nodeSpacing: 40
+    rankSpacing: 45
+    useMaxWidth: true
+  themeVariables:
+    fontSize: "16px"
+---
 flowchart TD
 
     A["<b>MicroDuck-HRI</b><br/>Open Research and Simulation Framework"]
@@ -44,10 +46,10 @@ flowchart TD
     E --> I["Sim2Real"]
 
     classDef framework fill:#263238,color:#ffffff,stroke:#607d8b,stroke-width:2px
-    classDef learning fill:#1565c0,color:#ffffff,stroke:#90caf9
-    classDef communication fill:#6a1b9a,color:#ffffff,stroke:#ce93d8
-    classDef simulation fill:#00796b,color:#ffffff,stroke:#80cbc4
-    classDef application fill:#ef6c00,color:#ffffff,stroke:#ffcc80
+    classDef learning fill:#1565c0,color:#ffffff,stroke:#90caf9,stroke-width:2px
+    classDef communication fill:#6a1b9a,color:#ffffff,stroke:#ce93d8,stroke-width:2px
+    classDef simulation fill:#00796b,color:#ffffff,stroke:#80cbc4,stroke-width:2px
+    classDef application fill:#ef6c00,color:#ffffff,stroke:#ffcc80,stroke-width:2px
 
     class A framework
     class B,C learning
