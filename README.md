@@ -46,11 +46,11 @@ flowchart TD
 
     E --> I["Sim2Real"]
 
-    classDef framework fill:#263238,color:#ffffff,stroke:#607d8b,stroke-width:2px
-    classDef learning fill:#1565c0,color:#ffffff,stroke:#90caf9,stroke-width:2px
-    classDef communication fill:#6a1b9a,color:#ffffff,stroke:#ce93d8,stroke-width:2px
-    classDef simulation fill:#00796b,color:#ffffff,stroke:#80cbc4,stroke-width:2px
-    classDef application fill:#ef6c00,color:#ffffff,stroke:#ffcc80,stroke-width:2px
+classDef framework fill:#263238,color:#ffffff,stroke:#607d8b,stroke-width:1.5px,rx:8,ry:8
+classDef learning fill:#1e40af,color:#ffffff,stroke:#60a5fa,stroke-width:1.5px,rx:8,ry:8
+classDef communication fill:#6b21a8,color:#ffffff,stroke:#c084fc,stroke-width:1.5px,rx:8,ry:8
+classDef simulation fill:#0f766e,color:#ffffff,stroke:#5eead4,stroke-width:1.5px,rx:8,ry:8
+classDef application fill:#b45309,color:#ffffff,stroke:#fbbf24,stroke-width:1.5px,rx:8,ry:8
 
     class A framework
     class B,C learning
