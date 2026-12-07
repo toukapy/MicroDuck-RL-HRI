@@ -21,4 +21,4 @@
 
 ---
 
-[Next Step: NVIDIA GPU and CUDA Configuration →](02_cuda_setup.md)
+[Next Step: MicroDuck and MuJoCo Installation →](03_mujoco_microduck.md)
