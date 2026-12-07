@@ -1,12 +1,14 @@
 # Reinforcement Learning with MicroDuck in Simulation
 
-A modular research framework for Human-Robot Interaction and Social Robotics with MicroDuck, integrating MuJoCo, ROS 2, Godot, and Reinforcement Learning.
+MicroDuck-HRI is a modular research framework for exploring Human-Robot Interaction (HRI), Social Robotics and Reinforcement Learning using the MicroDuck robot developed by Pollen Robotics.
+
+The framework aims to integrate physics-based simulation, robotic middleware, interactive virtual environments and learning-based behavior generation into a common experimental infrastructure.
+
+Its main objective is to facilitate the development, training and evaluation of interactive robotic behaviors, with a particular focus on social interaction, collaborative games, joint attention and future Sim2Real applications.
 
 ## System Architecture
 
-MicroDuck-HRI integrates physics-based simulation, reinforcement learning,
-robotic communication and interactive environments into a modular
-research framework for Human-Robot Interaction.
+MicroDuck-HRI integrates physics-based simulation, reinforcement learning, robotic communication and interactive environments into a modular research framework for Human-Robot Interaction.
 
 ```mermaid
 flowchart TD
