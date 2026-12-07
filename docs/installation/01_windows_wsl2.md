@@ -90,6 +90,44 @@ Other Linux distributions and Ubuntu versions may also work, but they have not b
 
 ---
 
+## 3. Understanding the Development Environment
+
+Throughout the installation tutorials, commands are divided into two different terminal environments.
+
+### Windows PowerShell
+
+PowerShell is used to configure Windows, install WSL2 and execute Windows-specific commands.
+
+Example:
+
+```powershell
+wsl --status
+```
+A typical Powershell prompt looks like:
+
+```text
+PS C:\Users\username>
+```
+
+### Ubuntu Bash
+
+Bash is used inside Ubuntu to install Linux packages, configure Python environments, install ROS 2 and execute the simulation and training tools.
+
+Example:
+
+```bash
+cat /etc/os-release
+```
+A typical Ubuntu terminal prompt looks like:
+
+```text
+username@computer:~$
+```
+
+### Differences Between Windows and Ubuntu
+
+
+
 ## 3. Installation
 
 ## 4. Configuration
