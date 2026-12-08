@@ -441,6 +441,11 @@ These are the same system packages installed by `install_microduck_rl.sh`.
 | Package | Purpose |
 | :--- | :--- |
 | `git` | Download and manage source repositories |
+| `curl` | Download installation scripts and external resources |
+| `build-essential` | Compile native software dependencies |
+| `libgl1` | OpenGL runtime support |
+| `libglfw3` | Window creation and graphical context support |
+| `libegl1` | EGL 
 
 
 ## 5. Verification
