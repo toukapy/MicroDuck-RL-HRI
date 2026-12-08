@@ -7,24 +7,18 @@
 
 - [1. Overview](#1-overview)
 - [2. Simulation Architecture](#2-simulation-architecture)
-- [4. Install System Dependencies](#4-install-system-dependencies)
-- [5. Install UV](#5-install-uv)
-- [6. Configure Python 3.12](#6-configure-python-312)
-- [7. Download MicroDuck RL](#7-download-microduck-rl)
-- [8. Install MicroDuck RL and MuJoCo](#8-install-microduck-rl-and-mujoco)
-- [9. Verify the Installation](#9-verify-the-installation)
-- [10. Understand the Repository Structure](#10-understand-the-repository-structure)
-- [11. Available MicroDuck Environments](#11-available-microduck-environments)
-- [12. Launch the MicroDuck Simulation](#12-launch-the-microduck-simulation)
-- [13. Understanding the Simulation Agents](#13-understanding-the-simulation-agents)
-- [14. Inspecting the MuJoCo Simulation](#14-inspecting-the-mujoco-simulation)
-- [15. Automated Installation](#15-automated-installation)
-- [16. Development Environment](#16-development-environment)
-- [17. Reproducibility and Version Management](#17-reproducibility-and-version-management)
-- [18. Troubleshooting](#18-troubleshooting)
-- [19. Completion Checklist](#19-completion-checklist)
-- [20. References](#20-references)
-- [21. Next Step](#21-next-step)
+- [3. Automated Installation (Recommended)](#3-automated-installation-recommended)
+- [4. Manual Installation (Alternative)](#4-manual-installation-alternative)
+- [5. Verify the Installation](#5-verify-the-installation)
+- [6. Available MicroDuck Environments](#6-davailable-microduck-environments)
+- [7. Launch the MicroDuck Simulation](#7-launch-the-microduck-simulation)
+- [8. Understanding Simulation Agents](#8-understanding-simulation-agents)
+- [9. Repository Structure](#9-repository-sructure)
+- [10. Development Environment](#10-development-environment)
+- [11. Reproducibility and Version Management](#11-reproducibility-and-version-management)
+- [12. Troubleshooting](#12-troubleshooting)
+- [13. Completion Checklist](#13-completion-checklist)
+- [14. References](#14-references)
 
 ## 1. Overview
 
@@ -36,24 +30,37 @@ Its reinforcement learning repository provides a physics-based simulation enviro
 
 The **MicroDuck-RL-HRI** framework uses this infrastructure as the foundation for developing, training and evaluating robotic behaviors for Human-Robot Interaction (HRI) and Social Robotics.
 
-At the end of this tutorial, users should be able to:
+The simulation infrastructure will serve as the foundation for:
 
-- Install the official MicroDuck RL repository.
-- Configure an isolated Python environment.
-- Execute MuJoCo.
-- Access GPU acceleration through PyTorch and NVIDIA Warp.
-- List the available MicroDuck environments.
-- Visualize MicroDuck in simulation.
-- Execute zero-action and random-action agents.
+- Robot locomotion.
+- Balance and posture control.
+- Motor skill acquisition.
+- Reinforcement learning.
+- Human-Robot interaction.
+- Joint and shared attention.
+- Collaborative human-robot games.
+- Social behavior generation.
+- Hierarchical reinforcement learning.
+- Simulation-to-reality transfer.
+
+### Installation Methods
+
+MicroDuck-RL-HRI provides two installation methods:
+
+| Method | Description | Recommended for |
+| :--- | :--- | :--- |
+| Automated installation | Executes the provided installation script | Most users |
+| Manual installation | Installs each component individually | Developers, researchers and troubleshooting |
+
+Both methods aim to produce the same MicroDuck RL environment.
 
 > [!IMPORTANT]
-> Complete the following tutorials before continuing:
+> Choose only one installation method.
 >
-> - [Step 01 - Windows and WSL2 Setup](01_windows_wsl2.md)
-> - [Step 02 - NVIDIA GPU and CUDA Configuration](02_cuda_setup.md)
+> If the automated installation completes successfully, skip the manual installation section and proceed directly to Section 5.
 
 > [!NOTE]
-> This tutorial focuses on installing and verifying the simulation infrastructure. Training reinforcement learning policies will be covered in Step 04.
+> This tutorial focuses on installing and verifying the simulation infrastrcture. Reinforcement learning training will be covered in Step 04.
 
 ---
 
@@ -61,7 +68,7 @@ At the end of this tutorial, users should be able to:
 
 MicroDuck-RL-HRI uses several interconnected technologies to perform physics-based simulation and reinforcement learning.
 
-### 3.1. Main Components
+### 2.1. Main Components
 
 | Component | Purpose |
 | :--- | :--- |
@@ -77,7 +84,7 @@ MicroDuck-RL-HRI uses several interconnected technologies to perform physics-bas
 | ONNX Runtime | Execution of exported neural network policies |
 | UV | Python environment and dependency management |
 
-### 3.2. System Architecture
+### 2.2. System Architecture
 
 ```mermaid
 ---
@@ -119,7 +126,7 @@ flowchart TD
     class H hardware
 ```
 
-### 3.3. MuJoCo
+### 2.3. MuJoCo
 
 MuJoCo stands for Multi-Joint dynamics with Contact.
 
@@ -135,7 +142,7 @@ In MicroDuck-RL-HRI MuJoCo is responsible for:
 - Sensor simulation.
 - Physical interaction with the environment.
 
-### 3.4. MuJoCo Warp
+### 2.4. MuJoCo Warp
 
 MuJoCo Warp provides a GPU-oriented implementation of MuJoCo physics simulation using NVIDIA Warp.
 
@@ -143,7 +150,7 @@ Its main advantage for reinforcement learning is the ability to execute many sim
 
 This allows the learning algorithm to collect experience from multiple simulated robots instead of relying on a single environment.
 
-### 3.5. MJLab
+### 2.5. MJLab
 
 MJLab provides infrastructure for developing robotic reinformcement learning environments using MuJoCo Warp.
 
@@ -157,13 +164,160 @@ It organizes components such as:
 - Commands.
 - Events.
 - Termination conditions.
-- Reinforcement learning configurations.
+- Training configurations.
 
-### 3.6. MicroDuck RL
+### 2.6. MicroDuck RL
 
-MicroDuck RL 
+MicroDuck RL is the official robot-specific reinforcement learning repository developed by Pollen Robotics.
 
-## 3. Installation
+It integrates MicroDuck models and robot-specific learning tasks with MJLab.
+
+The original repository is available at:
+
+[Official MicroDuck RL Repository](https://github.com/pollen-robotics/microduck_rl)
+
+> [!NOTE]
+> MicroDuck-RL-HRI builds upon the existing MicroDuck RL infrastructure.
+> It does not replace or reimplement the official robot simulation and motor learning framework.
+
+---
+
+## 3. Automated Installation (Recommended)
+
+MicroDuck-RL-HRI provides an automated installation script that configures the MicroDuck RL simulation environment.
+
+The script is available at:
+
+[`scripts/linux/install_microduck_rl.sh`](../../scripts/linux/install_microduck_rl.sh)
+
+### 3.1. Enter de MicroDuck-RL-HRI Repository
+
+The following instructions assume that MicroDuck-RL-HRI was downloaded during Step 01.
+
+Open Ubuntu and navigate to the repository:
+
+```bash
+cd ~/RL_HRI/MicroDuck-RL-HRI
+```
+
+If the repository was downloaded to a different directory, navigate to that directory instead.
+
+Verify the current location:
+
+```bash
+pwd
+```
+Verify that the installation script is available:
+
+```bash
+ls scripts/linux/install_microduck_rl.sh
+```
+
+### 3.2. Execute the Installation Script
+
+From the MicroDuck-RL-HRI repository root, execute:
+
+```bash
+bash scripts/linux/install_microduck_rl.sh
+```
+The script may request your Ubuntu password when installing system dependencies.
+
+> [!NOTE]
+> The password will not be displayed while typing.
+> This is normal behavior in Linux terminals.
+
+### 3.3. What does the script install?
+
+The automated installation script performs the following operations:
+
+| Step | Operation |
+| :---: | :--- |
+| 1 | Update the Ubuntu package index |
+| 2 | Install essential system dependencies |
+| 3 | Install UV if it is not already available |
+| 4 | Install Python 3.12 using UV |
+| 5 | Create the `external/` directory |
+| 6 | Download the official MicroDuck RL repository if necessary |
+| 7 | Configure the UV download timeout |
+| 8 | Synchronize the MicroDuck RL Python environment |
+| 9 | Verify that MuJoCo can be imported |
+| 10 | List the registered reinforcement learning environments |
+
+The installation workflow is represented below:
+
+```mermaid
+flowchart TD
+
+    A["Start Installation"]
+
+    A --> B["Install System Dependencies"]
+
+    B --> C{"UV Available?"}
+
+    C -->|No| D["Install UV"]
+    C -->|Yes| E["Install Python 3.12"]
+
+    D --> E
+
+    E --> F{"MicroDuck RL Exists?"}
+
+    F -->|No| G["Clone Repository"]
+    F -->|Yes| H["Use Existing Directory"]
+
+    G --> I["Synchronize Python Dependencies"]
+    H --> I
+
+    I --> J["Verify MuJoCo Import"]
+
+    J --> K["List Available Environments"]
+
+    K --> L["Installation Completed"]
+
+    classDef process fill:#1e40af,color:#ffffff,stroke:#60a5fa
+    classDef decision fill:#6b21a8,color:#ffffff,stroke:#c084fc
+    classDef complete fill:#0f766e,color:#ffffff,stroke:#5eead4
+
+    class A,B,D,E,G,H,I,J,K process
+    class C,F decision
+    class L complete
+```
+
+### 3.4. Expected Installation Output
+
+During installation, the terminal may display output similar to:
+
+```text
+Installing MicroDuck RL...
+
+Updating package lists...
+
+Installing system dependencies...
+
+Installing Python 3.12...
+
+Cloning into 'microduck_rl'...
+
+Creating virtual environment at: .venv
+
+Resolving dependencies...
+
+Installing packages...
+
+Checking installation...
+
+<installed-mujoco-version>
+
+<list of available reinforcement learning environments>
+
+MicroDuck RL installation completed
+```
+The exact output depends on the system configuration and the installed upstream repository version.
+
+The installation may download several gigabytes of Python packages, including GPU-accelerated dependencies.
+
+### 3.5. Installation Directory
+
+
 
 ## 4. Configuration
 
