@@ -445,10 +445,249 @@ These are the same system packages installed by `install_microduck_rl.sh`.
 | `build-essential` | Compile native software dependencies |
 | `libgl1` | OpenGL runtime support |
 | `libglfw3` | Window creation and graphical context support |
-| `libegl1` | EGL 
+| `libegl1` | EGL graphical context support |
+| `mesa-utils` | OpenGL diagnostic tools |
+
+The following packages may also be useful if they are not already installed:
+
+```bash
+sudo apt install -y \
+  ca-certificates \
+  libgl1-mesa-dev
+```
+
+### 4.2. Install UV
+
+UV is a Python package and project management tool developed by Astral.
+
+It provides functionality for:
+
+- Installing Python interpreters.
+- Creating isolated virtual environments.
+- Installing Python packages.
+- Resolving depenencies.
+- Managing dependency lock files.
+- Executing project commands.
+
+The MicroDuck RL repository uses UV to manage its Python environment.
+
+Check whether UV is already available:
+
+```bash
+uv --version
+```
+If UV is not installed, execute:
+
+```bash
+curl -LsSf https://astral.sh/uv/install.sh | sh
+```
+Reload the environment:
+
+```bash
+source "$HOME/.local/bin/env"
+```
+Alternatively, close and reopen Ubuntu.
+
+Verify the installation:
+
+```bash
+uv --version
+```
+Expected output:
+
+```text
+uv <version>
+```
+The exact version depends on the installed UV release.
+
+### 4.3. Install Python 3.12
+
+MicroDuck RL specifies Python 3.12 in its project configuration.
+
+Install Python 3.12 using UV:
+
+```bash
+uv python install 3.12
+```
+Verify the interpreter:
+
+```bash
+uv python find 3.12
+```
+Example output:
+
+```text
+/home/username/.local/share/uv/python/.../bin/python3.12
+```
+The exact installation path may differ.
+
+Check the Ubuntu system Python version:
+
+```bash
+python3 --version
+```
+It is not necessary for the system Python version to match the MicroDuck RL interpreter.
+
+UV manages the project-specific Python version independently.
+
+> [!CAUTION]
+> Do not remove or replace the Ubuntu system Python interpreter.
+> Operating system utilities may depend on it.
+
+### 4.4. Prepare the External Repository Directory
+
+Naviagte to MicroDuck-RL-HRI:
+
+```bash
+cd ~/RL_HRI/MicroDuck-RL-HRI
+```
+Create the external repository directory:
+
+```bash
+mkdir -p external
+```
+
+Enter directory:
+
+```bash
+cd external
+```
+
+### 4.5. Download MicroDuck RL
+
+Clone the official repository:
+
+```bash
+git clone https://github.com/pollen-robotics/microduck_rl.git
+```
+Enter the repository:
+
+```bash
+cd microduck_rl
+```
+Verify its contents:
+
+```bash
+ls -la
+```
+The repository should contain files such as:
+
+```text
+README.md
+pyproject.toml
+uv.lock
+src/
+scripts/
+```
+if the repository has already been downloaded, do not clone it again.
+
+Instead, navigate to the existing repository.
+
+### 4.6. Configure the UV Download Timeout
+
+Large GPU-enabled Python dependencies may require additional download time.
+
+Configure the HTTP timeout:
+
+```bash
+export UV_HTTP_TIMEOUT=600
+```
+This is the same timeout used by the automated installation script.
+
+### 4.7. Install MicroDuck RL Dependencies
+
+From the MicroDuck RL repository, execute:
+
+```bash
+uv sync --python 3.12
+```
+This command creates an isolated Python environment and installs the dependencies defined by the project.
+
+The environment is normally created at:
+
+```text
+microduck_rl/.venv/
+```
+The project dependency configuration installs the required simulation, learning and inference libraries.
+
+These include components such as:
+
+- MuJoCo.
+- MuJoCo Warp.
+- NVIDIA Warp.
+- MJLab.
+- PyTorch.
+- RSL-RL.
+- Actuator modeling libraries.
+- ONNX Runtime.
+
+The exact dependency versions are determined by the upstream project configuration.
+
+> [!IMPORTANT]
+> Do not install arbitrary versions of MuJoCo, PyTorch, NVIDIA Warp or MJLab into this environment.
+>
+> The dependencies are selected by the official MicroDuck RL repository to maintain compatibility between components.
+
+### 4.8. Optional Locked Dependency Installation
+
+For reproducible research environments, UV can be instructed to use the existing dependecy lock file without updating it:
+
+```bash
+uv sync --python 3.12 --locked
+```
+The `--locked` option checks whether the lock file is consistent with the project configuration.
+
+If the lock file requires changes, the command fails instead of silently modifying it.
+
+> [!NOTE]
+> The current MicroDuck-RL-HRI automated installation script uses `uv sync --python 3.12` without the `--locked` option.
+>
+> Locked installation is provided here as an optional method for users who require stricter dependency reproducibility.
+
+### 4.9. Verify the Python Environment
+
+Execute:
+
+```bash
+uv run python --version
+```
+Expected output:
+
+```text
+Python 3.12.x
+```
+Display the interpreter location:
+
+```bash
+uv run python -c "import sys; print(sys.executable)"
+```
+Example:
+
+```text
+/home/username/RL_HRI/MicroDuck-RL-HRI/external/microduck_rl/.venv/bin/python
+```
+
+### 4.10. Verify MuJoCo and Registered Environments
+
+Execute:
+
+```bash
+uv run python -c "import mujoco; print(mujoco.__version__)"
+```
+List the available environments:
+
+```bash
+uv run list-envs
+```
+The manual installation is complete if both commands execute successfully.
+
+Continue to Section 5 for additional verification.
+
+---
+
+## 5. Verify the Installation
 
 
-## 5. Verification
 
 ## 6. Expected Output
 
