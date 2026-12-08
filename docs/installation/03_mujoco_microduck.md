@@ -317,9 +317,131 @@ The installation may download several gigabytes of Python packages, including GP
 
 ### 3.5. Installation Directory
 
+After installation, the external repository should be located at:
 
+```text
+MicroDuck-RL-HRI/external/microduck_rl/
+```
+The resulting directory structure should resemble:
 
-## 4. Configuration
+```text
+MicroDuck-HRI/
+├── README.md
+├── docs/
+├── scripts/
+│   └── linux/
+│       ├── install_microduck_rl.sh
+│       ├── install_microduck_ros2.sh
+│       ├── install_rosbridge.sh
+│       └── check_dependencies.sh
+└── external/
+    └── microduck_rl/
+        ├── .venv/
+        ├── docs/
+        ├── scripts/
+        ├── src/
+        ├── tests/
+        ├── pyproject.toml
+        ├── uv.lock
+        └── README.md
+```
+
+### 3.6. Verify the Installed Repository
+
+Execute:
+
+```bash
+cd ~/RL_HRI/MicroDuck-RL-HRI/external/microduck_rl
+```
+Verify the repository:
+
+```bash
+git status
+```
+Verify the Python environment:
+
+```bash
+uv run python --version
+```
+Verify MuJoCo:
+
+```bash
+uv run python -c "import mujoco; print(mujoco.__version__)"
+```
+List available environments:
+
+```bash
+source "$HOME/.local/bin/env"
+```
+Alternatively, close and reopen Ubuntu.
+
+> [!IMPORTANT]
+> The automated script verifies that MuJoCo can be imported and that the reinforcement learning environments can be listed.
+>
+> It does not independently verify PyTorch CUDA computation, NVIDIA Warp initialization or graphical visualization.
+> These additional checks are described in Section 5.
+
+### 3.7. Running the Installation Script Again
+
+The script checks whether the `microduck_rl` directory already exists before attempting to clone the repository.
+
+Running it again will normally reuse the existing directory and synchronize its Python dependencies.
+
+However, it does not automatically verify that an existing directory contains a valid or complete Git repository.
+
+If a previous installation was interrupted, inspect the directory before running the script again.
+
+```bash
+git -C external/microduck_rl status
+```
+
+> [!WARNING]
+> The automated installation script is currently under development.
+> It has not been independently validated on every supported Windows and Ubuntu configuration.
+>
+> If installation fails, inspect the error and follow the relevant manual installation or troubleshooting instructions.
+
+If the automated installation completes successfully, continue directly to [Section 5 — Verify the Installation](#5-verify-the-installation).
+
+---
+
+## 4. Manual Installation (Alternative)
+
+This section explains how to reproduce the automated installation process manually.
+
+It is intended for users who:
+
+- Want to understand each installation step.
+- Need to troubleshoot an installation problem.
+- Already have some of the required components installed.
+- Want to customize their development environment.
+- Prefer to manage dependencies manually.
+
+### 4.1. Install System Dependencies
+
+Update the Ubuntu package index:
+
+```bash
+sudo apt update
+```
+Install the required system dependencies:
+
+```bash
+sudo apt install -y \
+  git \
+  curl \
+  build-essential \
+  libgl1 \
+  libglfw3 \
+  libegl1 \
+  mesa-utils
+```
+These are the same system packages installed by `install_microduck_rl.sh`.
+
+| Package | Purpose |
+| :--- | :--- |
+| `git` | Download and manage source repositories |
+
 
 ## 5. Verification
 
