@@ -687,9 +687,286 @@ Continue to Section 5 for additional verification.
 
 ## 5. Verify the Installation
 
+Regardless of the selected installation method, the following tests should be performed before starting reinforcement learning.
+
+### 5.1. Enter te MicroDuck RL Repository
+
+```bash
+cd ~/RL_HRI/MicroDuck-RL-HRI/external/microduck_rl
+```
+All commands in this section must be executed from this directory.
+
+### 5.2. Verify Python
+
+```bash
+uv run python --version
+```
+Expected output:
+
+```text
+Python 3.12.x
+```
+
+### 5.3. Verify MuJoCo
+
+```bash
+uv run python -c "import mujoco; print('MuJoCo:', mujoco.__version_)"
+```
+Expected output:
+
+```text
+MuJoCo: <version>
+```
+A successful import confirms that MuJoCo is available in the project environment.
+
+### 5.4. Verify Pytorch
+
+```bash
+uv run python -c "import torch; print('PyTorch:', torch.__version__)"
+```
+Expected output:
+
+```text
+PyTorch: <version>
+```
+
+### 5.5. Verify CUDA Access
+
+Execute:
+
+```bash
+uv run python - <<'PY'
+import torch
+
+print("PyTorch version:", torch.__version__)
+print("CUDA build:", torch.version.cuda)
+print("CUDA available:", torch.cuda.is_available())
+
+if not torch.cuda.is_available():
+    raise RuntimeError("CUDA is unavailable.")
+
+print("GPU:", torch.cuda.get_device_name(0))
+print("GPU count:", torch.cuda.device_count())
+PY
+```
+
+Expected example:
+
+```text
+PyTorch version: <version>
+CUDA build: <version>
+CUDA available: True
+GPU: NVIDIA GeForce RTX 4070 Ti
+GPU count: 1
+```
+
+The GPU name and software versions depend on the installed system.
+
+### 5.6. Verify GPU Computation
+
+GPU detection alone does not guarantee that computational operations can be executed successfully.
+
+Run a small matrix multiplication:
+
+```bash
+uv run python - <<'PY'
+import torch
+
+if not torch.cuda.is_available():
+    raise RuntimeError("CUDA is unavailable.")
+
+device = torch.device("cuda:0")
+
+a = torch.randn(1024, 1024, device=device)
+b = torch.randn(1024, 1024, device=device)
+
+result = a @ b
+
+torch.cuda.synchronize()
+
+print("GPU:", torch.cuda.get_device_name(0))
+print("Result shape:", result.shape)
+print("Result device:", result.device)
+print("[OK] GPU computation completed.")
+PY
+```
+
+Expected output:
+
+```text
+GPU: NVIDIA GeForce ...
+Result shape: torch.Size([1024, 1024])
+Result device: cuda:0
+[OK] GPU computation completed.
+```
+
+### 5.7. Verify NVIDIA Warp
+
+Execute:
+
+```bash
+uv run python - <<'PY'
+import warp as wp
+
+wp.init()
+
+print("Available devices:")
+print(wp.get_devices())
+
+if not wp.is_cuda_available():
+    raise RuntimeError("Warp CUDA support is unavailable.")
+
+print("[OK] NVIDIA Warp can access CUDA.")
+PY
+```
+
+The output should include a CUDA device, such as:
+
+```text
+cuda:0
+```
+
+This verifies GPU availability through NVIDIA Warp.
+
+### 5.8. Verify MuJoCo Warp
+
+```bash
+uv run python -c "import mujoco_warp; print('[OK] MuJoCo Warp is available.')"
+```
+
+### 5.9. Verify MJLab
+
+```bash
+uv run python -c "import mjlab; print('[OK] MJLab is available.')"
+```
+
+### 5.10. Verify MicroDuck RL
+
+```bash
+uv run python -c "import mjlab_microduck; print('[OK] MicroDuck RL is available.')"
+```
+
+### 5.11. Verify ONNX Runtime
+
+ONNX Runtime will be useful when deploying trained motor policies.
+
+Execute:
+
+```bash
+uv run python - <<'PY'
+import onnxruntime as ort
+
+print("ONNX Runtime:", ort.__version__)
+print("Available execution providers:")
+print(ort.get_available_providers())
+PY
+```
+
+Example output:
+
+```text
+ONNX Runtime: <version>
+Available execution providers:
+['CPUExecutionProvider']
+```
+
+The available execution providers depend on the installed package.
+
+CPU inference support is sufficient for many policy deployment
+and simulation tests.
+
+### 5.12. Verify Registered Environments
+
+Execute:
+
+```bash
+uv run list-envs
+```
+
+The command should display the available reinforcement learning
+environments.
+
+The following environment will be used throughout the initial
+MicroDuck-HRI tutorials:
+
+```text
+Mjlab-Velocity-Flat-MicroDuck
+```
+
+### 5.13. Verify Linux Dependencies Automatically
+
+MicroDuck-HRI also provides a dependency verification script:
+
+[`scripts/linux/check_dependencies.sh`](../../scripts/linux/check_dependencies.sh)
+
+Return to the main repository:
+
+```bash
+cd ~/RL_HRI/MicroDuck-HRI
+```
+
+Execute:
+
+```bash
+bash scripts/linux/check_dependencies.sh
+```
+
+The script checks components such as:
+
+- Linux and WSL.
+- System development tools.
+- NVIDIA GPU availability.
+- UV.
+- MicroDuck RL.
+- Python virtual environment.
+- MuJoCo.
+- MuJoCo Warp.
+- PyTorch.
+- CUDA.
+- NVIDIA Warp.
+- MJLab.
+- Pixi.
+- ROS 2.
+- ROSBridge.
+- Graphical support.
+
+> [!NOTE]
+> ROS 2, Pixi and ROSBridge will be installed during later tutorials.
+>
+> Consequently, the complete dependency checker may report failures
+> related to components that have not yet been installed and return
+> a non-zero exit status.
+>
+> At this stage, focus on the GPU and MicroDuck RL verification
+> results.
+
+### 5.14. Verify an Existing Installation
+
+Users who installed MicroDuck RL outside the default
+`external/` directory can specify their installation path:
+
+```bash
+MICRODUCK_RL_DIR="$HOME/RL_HRI/microduck_rl" \
+bash scripts/linux/check_dependencies.sh
+```
+
+Execute this command from the MicroDuck-HRI repository root.
+
+> [!IMPORTANT]
+> Do not proceed to GPU-accelerated reinforcement learning
+> experiments if PyTorch or NVIDIA Warp cannot access CUDA.
+>
+> Resolve GPU compatibility issues using Step 02 before continuing.
+
+---
+
+## 6. Available MicroDuck Environments
+
+MicroDuck RL provides multiple reinforcement learning tasks.
+
+### 6.1. List Available Tasks
 
 
-## 6. Expected Output
 
 ## 7. Troubleshooting
 
