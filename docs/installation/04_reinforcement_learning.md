@@ -5,6 +5,10 @@
 
 ## 1. Overview
 
+This tutorial introduces the reinforcement learning infrastructure used by MicroDuck-RL-HRI to train motor control policies for the MicroDuck robot.
+
+
+
 ## 2. Requirements
 
 ## 3. Installation
