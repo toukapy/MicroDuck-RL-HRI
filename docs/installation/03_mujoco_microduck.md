@@ -13,12 +13,9 @@
 - [6. Available MicroDuck Environments](#6-davailable-microduck-environments)
 - [7. Launch the MicroDuck Simulation](#7-launch-the-microduck-simulation)
 - [8. Understanding Simulation Agents](#8-understanding-simulation-agents)
-- [9. Repository Structure](#9-repository-sructure)
-- [10. Development Environment](#10-development-environment)
-- [11. Reproducibility and Version Management](#11-reproducibility-and-version-management)
-- [12. Troubleshooting](#12-troubleshooting)
-- [13. Completion Checklist](#13-completion-checklist)
-- [14. References](#14-references)
+- [9. Troubleshooting](#12-troubleshooting)
+- [10. Completion Checklist](#13-completion-checklist)
+- [11. References](#14-references)
 
 ## 1. Overview
 
@@ -966,12 +963,1048 @@ MicroDuck RL provides multiple reinforcement learning tasks.
 
 ### 6.1. List Available Tasks
 
+Navigate to the MicroDuck RL repository:
 
+```bash
+cd ~/RL_HRI/MicroDuck-RL-HRI/external/microduck_rl
+```
+Execute:
 
-## 7. Troubleshooting
+```bash
+uv run list-envs
+```
+This is the recommended method for identifying the task IDs supported by the installed version.
 
-## 8. References
+### 6.2. Example Motor Learning Tasks
+
+Depending on the upstream version, MicroDuck RL may provide tasks related to the following behaviors:
+
+| Task | Objective |
+| :--- | :--- |
+| Velocity Flat | Walk on flat terrain while following velocity commands |
+| Velocity Rough | Walk across uneven terrain |
+| Stand Up | Recover after falling |
+| Velocity and Stand Up | Combine locomotion and recovery |
+| Sit and Stand | Transition between sitting and standing |
+| Ball Kick | Interact with and kick a ball |
+| Ground Pick | Move the head or body towards the ground |
+| Roulade | Perform a rolling movement |
+
+Not every task is necessarily available in every upstream revision.
+
+Always use the exact task ID returned by:
+
+```bash
+uv run list-envs
+```
+
+### 6.3. Walking Environment
+
+The initial environment used in MicroDuck-RL-HRI is:
+
+```text
+Mjlab-Velocity-Flat-MicroDuck
+```
+This task provides a starting point for understanding:
+
+- Robot joint control.
+- Balance.
+- Locomotion.
+- Velocity tracking.
+- Physical stability.
+- Reinforcement learning observations.
+- Actions and rewards.
+
+### 6.4. Inspect Available Configuration Options
+
+Execute:
+
+```bash
+uv run play Mjlab-Velocity-Flat-MicroDuck --help
+```
+Display the available training options:
+
+```bash
+uv run train Mjlab-Velocity-Flat-MicroDuck --help
+```
+The command-line interface provides access to configurable simulation and reinfrocement learning parameters.
+
+> [!TIP]
+> The available command-line options may change between upstream versions.
+>
+> If an option described in this tutorial is not recognized, consult the corresponding `--help` output before maodifying the installation.
 
 ---
 
-[Next Step: Reinforcement Learning with MJLab →](04_reinforcement_learning.md)
+## 7. Launch the MicroDuck Simulation
+
+After verifying the installation, the next step is to visualize MicroDuck and test its simulated behavior.
+
+A trained reinforcement learning policy is not required for these initial tests.
+
+### 7.1. Verify Graphical Support
+
+Check the WSLg display configuration:
+
+```bash
+echo $DISPLAY
+echo $WAYLAND_DISPLAY
+```
+Typical output:
+
+```text
+:0
+wayland-0
+```
+Verify OpenGL support:
+
+```bash
+glxinfo -B
+```
+This command displays information about the available graphics renderer.
+
+### 7.2. Test the Native MuJoCo Viewer
+
+Execute:
+
+```bash
+uv run python -m mujoco.viewer
+```
+A graphical MuJoCo window should appear.
+
+The viewer may initially contain an empty simulation scene.
+
+Close the window after verifying that MuJoCo graphical support is functional.
+
+### 7.3. Launch MicroDuck with the Native Viewer
+
+Execute:
+
+```bash
+uv run play Mjlab-Velocity-Flat-MicroDuck \
+    --agent zero \
+    --viewer native \
+    --num-envs 1
+```
+
+| Parameter | Description |
+| :--- | :--- |
+| `play` | Execute a simulation environment |
+| `Mjlab-Velocity-Flat-MicroDuck` | Select the walking environment |
+| `--agent zero` | Generate zero-valued actions |
+| `--viewer native` | Use the native MuJoCo viewer |
+| `--num-envs 1` | Simulate a single environment |
+
+A graphical window containing the MicroDuck robot should appear.
+
+The simulated scene may contain:
+
+- The robot body.
+- Articulated legs.
+- Head and neck components.
+- Ground geometry.
+- Physical contacts.
+- Simulation state information.
+
+> [!NOTE]
+> MicroDuck may remain near its default posture, lose balance or fall when using the zero agent.
+>
+> This is expected because no trained locomotion policy is being executed.
+
+### 7.4. Launch MicroDuck with Random Actions
+
+Close the previous simulation.
+
+Execute:
+
+```bash
+uv run play Mjlab-Velocity-Flat-MicroDuck \
+    --agent random \
+    --viewer native \
+    --num-envs 1
+```
+The random agent samples actions without using a trained policy.
+
+MicroDuck may move unpredictably or lose balance.
+
+This test verifies that:
+
+- The robot model is loaded.
+- The simulation advances.
+- Actions are generated.
+- Actuators respond to actions.
+- Physical dynamics are evaluated.
+
+Random actions are not expected to produce stable walking.
+
+### 7.5. Launch MicroDuck Using Viser
+
+Viser provides a browser-based visualization interface.
+
+Execute:
+
+```bash
+uv run play Mjlab-Velocity-Flat-MicroDuck \
+    --agent zero \
+    --viewer viser \
+    --num-envs 1
+```
+The terminal should display information about the local visualization server.
+
+Open the HTTP address printed in the terminal using a browser on the Windows host.
+
+Keep the Ubuntu terminal running while using the browser.
+
+---
+
+## 8. Understanding Simulation Agents
+
+Different types of agents can be executed using the same simulation environment.
+
+### 8.1. Zero Agent
+
+The zero agent produces zero-valued actions.
+
+```bash
+uv run play Mjlab-Velocity-Flat-MicroDuck \
+    --agent zero \
+    --viewer native \
+    --num-envs 1
+```
+Characteristics:
+
+- No learned policy.
+- Zero-valued action outputs.
+- Useful for inspecting default robot configurations.
+- Useful for debugging simulation initialization.
+
+Zero-valued actions do not necessarily correspond to zero motor torque. Their physical interpretation depends on the environment's action configuration.
+
+### 8.2. Random Agent
+
+The random agent generates randomly sampled actions.
+
+```bash
+uv run play Mjlab-Velocity-Flat-MicroDuck \
+    --agent random \
+    --viewer native \
+    --num-envs 1
+```
+Characteristics:
+
+- No learned policy.
+- Random action generation.
+- Useful for inspecting actuator responses.
+- Useful for verifying the simulation loop.
+- Not expected to produce coordinated locomotion.
+
+### 8.3. Trained Policy
+
+A trained policy maps observations to actions using a neural network optimized through reinforcement learning.
+
+```text
+Observations → Neural Network Policy → Actions
+```
+For a walking task, a trained policy may optimize objectives such as:
+
+- Maintaining balance.
+- Following velocity commands.
+- Coordinating leg movements.
+- Avoiding undesirable contacts.
+- Reducing unnecessary motor effort.
+- Producing stable locomotion.
+
+Training and loading policies will be covered in Step 04.
+
+### 8.4. Reinforcement Learning Interaction Loop
+
+```mermaid
+---
+config:
+  markdownAutoWrap: false
+  flowchart:
+    wrappingWidth: 400
+    padding: 20
+    nodeSpacing: 40
+    rankSpacing: 45
+---
+flowchart TD
+
+    A["<b>MicroDuck Environment</b><br/>MuJoCo Simulation"]
+
+    A --> B["<b>Observations</b><br/>Robot and Environment State"]
+
+    B --> C["<b>Agent</b><br/>Zero, Random or Trained"]
+
+    C --> D["<b>Actions</b><br/>Motor Control Commands"]
+
+    D --> E["<b>Physical Simulation</b><br/>Dynamics and Contacts"]
+
+    E --> A
+
+    E --> F["<b>Reward</b><br/>Task Performance"]
+
+    F -.-> G["Policy Optimization"]
+
+    G -.-> C
+
+    classDef simulation fill:#0f766e,color:#ffffff,stroke:#5eead4
+    classDef information fill:#1e40af,color:#ffffff,stroke:#60a5fa
+    classDef agent fill:#6b21a8,color:#ffffff,stroke:#c084fc
+    classDef reward fill:#b45309,color:#ffffff,stroke:#fbbf24
+
+    class A,E simulation
+    class B,D information
+    class C,G agent
+    class F reward
+```
+
+During training, the reward signal is used to optimize the policy.
+
+During ordinary evaluation, the policy parameters remain fixed.
+
+---
+
+## 9. Troubleshooting
+
+This section documents common installation and simulation problems, including errors encountered during the initial development of MicroDuck-RL-HRI.
+
+### 9.1. Installation Script Cannot Be Found
+
+Possible error:
+
+```text
+bash: scripts/linux/install_microduck_rl.sh
+No such file or directory
+```
+Verify the current directory:
+
+```bash
+pwd
+```
+Return to the MicroDuck-RL-HRI repository:
+
+```bash
+cd ~/RL_HRI/MicroDuck-RL-HRI
+```
+Verify the script:
+
+```bash
+ls scripts/linux/install_microduck_rl.sh
+```
+Execute:
+
+```bash
+bash scripts/linux/install_microduck_rl.sh
+```
+
+### 9.2. Installation Script Contains Windows Line Endings
+
+Possible errors:
+
+```text
+/usr/bin/env: 'bash\r': No such file or directory
+```
+Or:
+
+```text
+$'\r': command not found
+```
+These errors may occur when a Bash script has been saved using Windows CRLF line endings.
+
+Convert the script to Linux LF line endings:
+
+```bash
+sed -i 's/\r$//' scripts/linux/install_microduck_rl.sh
+```
+Alternatively,  open the script in Visual Studio Code and change its line endings from CRLF to LF.
+
+Retry the installation:
+
+```bash
+bash scripts/linux/install_microduck_rl.sh
+```
+
+### 9.3. Permission Denied When Executing the Script
+
+Possible error:
+
+```text
+Permission denied
+```
+The script can be executed directly through Bash:
+
+```bash
+bash scripts/linux/install_microduck_rl.sh
+```
+Alternatively, make it executable:
+
+```bash
+chmod +x scripts/linux/install_microduck_rl.sh
+```
+Then execute:
+
+```bash
+./scripts/linux/install_microduck_rl.sh
+```
+Do not execute the entire installation script using `sudo`.
+
+The script requests administrator permissions only for system package installation.
+
+### 9.4. UV Command Not Found
+
+Possible error:
+
+```text
+Command 'uv' not found
+```
+Reload the UV environment:
+
+```bash
+source "$HOME/.local/bin/env"
+```
+Alternatively:
+
+```bash
+export PATH="$HOME/.local/bin:$PATH"
+```
+Verify:
+
+```bash
+uv --version
+```
+If UV is not installed, follow Section 4.2.
+
+### 9.5. Installation Script Download Times Out
+
+Possible error:
+
+```text
+curl: (28) Failed to connect to server
+```
+Check whether Ubuntu can access GitHub:
+
+```bash
+curl -I --connect-timeout 15 https://github.com
+```
+Check the UV installation endpoint:
+
+```bash
+curl -I --connect-timeout 15 https://astral.sh
+```
+Check DNS resolution:
+
+```bash
+getent hosts astral.sh
+```
+If the entire WSL environment appears to have networking problems, save your work and restart WSL from Windows PowerShell:
+
+```powershell
+wsl --shutdown
+```
+Reopen Ubuntu and retry the installation.
+
+Do not disable the Windows firewall or modify DNS settings before identifying the cause of the connectivity problem.
+
+### 9.6. Git Clone Fails Because the Directory Already Exists
+
+Possible error:
+
+```text
+fatal: destination path 'microduck_rl' already exists and is not an empty directory
+```
+Navigate to the external repository directory:
+
+```bash
+cd ~/RL_HRI/MicroDuck-RL-HRI/external
+```
+Inspect the existing directory:
+
+```bash
+ls -la microduck_rl
+```
+Check whether it is a valid Git repository:
+
+```bash
+git -C microduck_rl status
+```
+If the repository is valid, reuse it:
+
+```bash
+cd microduck_rl
+uv sync --python 3.12
+```
+If the directory is incomplete, preserve it before downloading a new copy:
+
+```bash
+mv microduck_rl "microduck_rl_backup_$(date +%Y%m%d_%H%M%S)"
+```
+Clone the repository again:
+
+```bash
+git clone https://github.com/pollen-robotics/microduck_rl.git
+```
+
+> [!CAUTION]
+> Do not delete an existing repository without checking whether it contains trained models, modified configurations or other research data.
+
+### 9.7. Python Version Is Incompatible
+
+Possible error:
+
+```text
+The current Python version is not supported
+```
+Navigate to the MicroDuck RL repository.
+
+Inspect its Python requirements:
+
+```bash
+grep "requires-python" pyproject.toml
+```
+Install Python 3.12:
+
+```bash
+uv python install 3.12
+```
+Synchronize the environment:
+
+```bash
+uv sync --python 3.12
+```
+Verify:
+
+```bash
+uv run python --version
+```
+
+### 9.8. Dependency Downloads Time Out
+
+Possible error:
+
+```text
+Failed to download package
+```
+The automated installation script already configures an extended HTTP timeout.
+
+For manual installation, configure:
+
+```bash
+export UV_HTTP_TIMEOUT=600
+```
+Retry the installation:
+
+```bash
+uv sync --python 3.12
+```
+Large PyTorch and CUDA-enabled packages may require additional download time.
+
+Verify that sufficient disk space is available:
+
+```bash
+df -h
+```
+
+### 9.9. Dependency Lock File Is Inconsistent
+
+Possible error when using `--locked`:
+
+```text
+The lockfile needs to be updated
+```
+Inspect the repository:
+
+```bash
+git status
+```
+Check whether the project configuration or dependency lock file has been modified:
+
+```bash
+git diff -- pyproject.toml uv.lock
+```
+If the modifications where intentional, review and resolve them before regenerating the lock file.
+
+If the installation does not require strict reproducibility, the standard installation command is:
+
+```bash
+uv sync --python 3.12
+```
+
+> [!WARNING]
+> Do not regenerate the dependency lock file automatically when attempting to reproduce a previously recorded experiment.
+
+### 9.10. MuJoCo Cannot Be Imported
+
+Possible error:
+
+```text
+ModuleNotFoundError: No module name 'mujoco'
+```
+Verify the current directory:
+
+```bash
+pwd
+```
+Make sure that you are inside the MicroDuck RL repository.
+
+Synchronize the dependencies:
+
+```bash
+uv sync --python 3.12
+```
+Retry:
+
+```bash
+uv run python -c "import mujoco; print(mujoco.__version__)"
+```
+Do not install MuJoCo into the Ubuntu system Python environment as a workaround.
+
+### 9.11. PyTorch Cannot Access CUDA
+
+Possible output:
+
+```text
+False
+```
+When executing:
+
+```bash
+uv run python -c "import torch; print(torch.cuda.is_available())"
+```
+Verify GPU visibility:
+
+```bash
+nvidia-smi
+```
+Inspect the PyTorch CUDA build:
+
+```bash
+uv run python -c "import torch; print(torch.version.cuda)"
+```
+Verify the Python environment:
+
+```bash
+uv run python -c "import sys, print(sys.executable)"
+```
+If GPU access is unavailable, return to:
+
+[Step 02 — NVIDIA GPU and CUDA Configuration](02_cuda_setup.md)
+
+Do not replace the project-defined PyTorch version without reviewing its compatibility with MJLab and MuJoCo Warp.
+
+### 9.12. NVIDIA Warp Initialization Fails
+
+Verify NVIDIA GPU access:
+
+```bash
+nvidia-smi
+```
+
+Verify Warp:
+
+```bash
+uv run python -c "import warp as wp; wp.init(); print(wp.get_devices())"
+```
+
+Verify CUDA availability:
+
+```bash
+uv run python -c "import warp as wp; wp.init(); print(wp.is_cuda_available())"
+```
+
+Expected output:
+
+```text
+True
+```
+
+If PyTorch works but NVIDIA Warp does not, review the driver
+and CUDA compatibility requirements of the installed Warp release.
+
+### 9.13. The Native MuJoCo Viewer Does Not Open
+
+Verify WSLg display configuration:
+
+```bash
+echo $DISPLAY
+echo $WAYLAND_DISPLAY
+```
+
+Verify OpenGL:
+
+```bash
+glxinfo -B
+```
+
+Test the basic MuJoCo viewer:
+
+```bash
+uv run python -m mujoco.viewer
+```
+
+If graphical support is unavailable, update WSL from Windows
+PowerShell:
+
+```powershell
+wsl --update
+```
+
+Save your work and restart WSL:
+
+```powershell
+wsl --shutdown
+```
+
+Reopen Ubuntu and retry the viewer.
+
+If the native viewer remains unavailable, Viser may provide
+an alternative visualization method.
+
+### 9.14. Viser WebSocket Handshake Fails
+
+A browser-based visualization session may produce an error
+similar to:
+
+```text
+opening handshake failed
+
+EOFError: stream ends after 0 bytes,
+before end of line
+```
+
+This error indicates that a connection closed before completing
+the expected WebSocket handshake.
+
+It does not necessarily indicate that MuJoCo or CUDA has failed.
+
+#### Solution 1: Verify the Browser Connection
+
+Keep the Viser simulation running.
+
+Open the HTTP address printed in the terminal using a Windows
+browser.
+
+For example:
+
+```text
+http://localhost:8080
+```
+
+If the simulation is displayed correctly, an isolated handshake
+warning may be harmless.
+
+#### Solution 2: Check the Local Server
+
+Inside Ubuntu:
+
+```bash
+ss -ltn
+```
+
+Verify that the expected visualization port is listening.
+
+#### Solution 3: Use the Native MuJoCo Viewer
+
+Stop the Viser simulation using `Ctrl + C`.
+
+Execute:
+
+```bash
+uv run play Mjlab-Velocity-Flat-MicroDuck \
+    --agent zero \
+    --viewer native \
+    --num-envs 1
+```
+
+This avoids the browser-based WebSocket connection.
+
+> [!NOTE]
+> This error was encountered during the initial development
+> of MicroDuck-HRI under WSL2.
+>
+> The native MuJoCo viewer provided a functional alternative.
+
+### 9.15. Environment ID Is Not Recognized
+
+Possible error:
+
+```text
+Unknown task
+```
+
+List the registered environments:
+
+```bash
+uv run list-envs
+```
+
+Copy the exact task ID displayed by the installed version.
+
+Environment names may change as the official MicroDuck RL
+repository evolves.
+
+### 9.16. Command-Line Argument Is Not Recognized
+
+Possible error:
+
+```text
+Unrecognized arguments
+```
+
+Inspect the available playback options:
+
+```bash
+uv run play Mjlab-Velocity-Flat-MicroDuck --help
+```
+
+Inspect the training options:
+
+```bash
+uv run train Mjlab-Velocity-Flat-MicroDuck --help
+```
+
+Verify the repository revision:
+
+```bash
+git rev-parse HEAD
+```
+
+Do not assume that commands from different MJLab releases
+are interchangeable.
+
+### 9.17. MicroDuck falls Immediately
+
+MicroDuck may lose balance or fall when using:
+
+```text
+--agent zero
+```
+
+Or:
+
+```text
+--agent random
+```
+
+This behavior is expected when no trained locomotion policy
+is being executed.
+
+The purpose of these tests is to verify the simulation and
+action interface.
+
+Coordinated locomotion requires an appropriate trained policy.
+
+### 9.18. Simulation Initialization Is Slow
+
+The first execution may require additional initialization
+because of:
+
+- CUDA initialization.
+- GPU kernel compilation.
+- NVIDIA Warp compilation.
+- Simulation asset loading.
+- Physics model initialization.
+- GPU memory allocation.
+
+Subsequent executions may be faster when compiled resources
+are cached.
+
+Inspect GPU utilization:
+
+```bash
+watch -n 1 nvidia-smi
+```
+
+Inspect available system memory:
+
+```bash
+free -h
+```
+
+Verify that the process is still active before assuming
+that initialization has failed.
+
+### 9.19. CUDA Out of Memory
+
+Possible error:
+
+```text
+CUDA out of memory
+```
+
+For visualization, start with a single simulation environment:
+
+```bash
+uv run play Mjlab-Velocity-Flat-MicroDuck \
+    --agent zero \
+    --viewer native \
+    --num-envs 1
+```
+
+Monitor GPU memory:
+
+```bash
+nvidia-smi
+```
+
+Close unnecessary GPU-intensive Windows applications.
+
+When training policies, reduce the number of parallel
+environments.
+
+Training memory requirements will be discussed in Step 04.
+
+### 9.20. Windows Python Commands Do Not Work in Ubuntu
+
+The following command is intended for Windows:
+
+```powershell
+.\.venv\Scripts\python.exe
+```
+
+Inside Ubuntu, the corresponding executable is:
+
+```bash
+.venv/bin/python
+```
+
+However, for MicroDuck RL, the recommended command is:
+
+```bash
+uv run python
+```
+
+Similarly, the Windows Python launcher command:
+
+```powershell
+py -3.12
+```
+
+Should not be used as the standard Python launcher inside Ubuntu.
+
+> [!IMPORTANT]
+> Do not attempt to share Python virtual environments between
+> Windows and Ubuntu.
+>
+> Installing the Ubuntu package `pythonpy` does not install
+> the Windows Python launcher.
+
+---
+
+## 10. Completion Checklist
+
+Before continuing to Step 04, verify that the following
+requirements have been completed.
+
+### System Configuration
+
+- [ ] Ubuntu is running under WSL2.
+- [ ] NVIDIA GPU access has been verified.
+- [ ] Internet connectivity has been verified.
+- [ ] Required development tools are installed.
+- [ ] OpenGL libraries are available.
+
+### Installation
+
+- [ ] Automated or manual installation has been completed.
+- [ ] UV is installed.
+- [ ] Python 3.12 is available.
+- [ ] MicroDuck RL has been downloaded.
+- [ ] Project dependencies have been installed.
+- [ ] The Python virtual environment has been created.
+
+### Simulation Dependencies
+
+- [ ] MuJoCo can be imported.
+- [ ] PyTorch can be imported.
+- [ ] PyTorch detects CUDA.
+- [ ] A PyTorch GPU computation test succeeds.
+- [ ] NVIDIA Warp detects CUDA.
+- [ ] MuJoCo Warp can be imported.
+- [ ] MJLab can be imported.
+- [ ] MicroDuck RL can be imported.
+- [ ] ONNX Runtime can be imported.
+
+### Simulation Verification
+
+- [ ] `uv run list-envs` displays available environments.
+- [ ] The walking environment is available.
+- [ ] The native MuJoCo viewer or Viser can be launched.
+- [ ] MicroDuck can be visualized.
+- [ ] The zero agent executes successfully.
+- [ ] The random agent executes successfully.
+
+---
+
+## 11. References
+
+
+### MicroDuck
+
+- [Pollen Robotics](https://www.pollen-robotics.com/)
+- [Official MicroDuck RL Repository](https://github.com/pollen-robotics/microduck_rl)
+- [MicroDuck RL Technical Guidance](https://github.com/pollen-robotics/microduck_rl/blob/develop/AGENTS.md)
+- [MicroDuck RL Project Configuration](https://github.com/pollen-robotics/microduck_rl/blob/develop/pyproject.toml)
+- [MicroDuck Robot Repository](https://github.com/pollen-robotics/microduck)
+
+### Physics Simulation
+
+- [MuJoCo](https://github.com/google-deepmind/mujoco)
+- [MuJoCo Documentation](https://mujoco.readthedocs.io/)
+- [MuJoCo Warp](https://github.com/google-deepmind/mujoco_warp)
+- [MuJoCo XML Reference](https://mujoco.readthedocs.io/en/stable/XMLreference.html)
+
+### Reinforcement Learning
+
+- [MJLab](https://github.com/mujocolab/mjlab)
+- [RSL-RL](https://github.com/leggedrobotics/rsl_rl)
+- [PyTorch](https://pytorch.org/)
+- [Proximal Policy Optimization Algorithms](https://arxiv.org/abs/1707.06347)
+
+### GPU Computation
+
+- [NVIDIA Warp](https://github.com/NVIDIA/warp)
+- [NVIDIA Warp Documentation](https://nvidia.github.io/warp/)
+- [CUDA on WSL User Guide](https://docs.nvidia.com/cuda/wsl-user-guide/)
+
+### Development Tools
+
+- [UV Documentation](https://docs.astral.sh/uv/)
+- [Visual Studio Code](https://code.visualstudio.com/)
+- [Visual Studio Code WSL Development](https://code.visualstudio.com/docs/remote/wsl)
+- [Viser](https://github.com/nerfstudio-project/viser)
+- [ONNX Runtime](https://onnxruntime.ai/)
+
+### MicroDuck-HRI Scripts
+
+- [MicroDuck RL Installation Script](../../scripts/linux/install_microduck_rl.sh)
+- [Linux Dependency Verification Script](../../scripts/linux/check_dependencies.sh)
+
+### Licensing
+
+MicroDuck-HRI uses third-party software and robot models that
+remain subject to their respective licensing conditions.
+
+Before redistributing robot models, meshes, pretrained policies
+or modified upstream software, review the corresponding license
+files.
+
+In particular, consult:
+
+- [MicroDuck RL Software License](https://github.com/pollen-robotics/microduck_rl/blob/develop/LICENSE)
+- [MicroDuck Robot Model License](https://github.com/pollen-robotics/microduck_rl/blob/develop/LICENSE-MODELS.md)
+
+MicroDuck-HRI is an independent research integration project
+and is not an official Pollen Robotics product.
+
+---
+
+
+| Previous | Home | Next |
+| :--- | :---: | ---: |
+| [← Step 02 — NVIDIA GPU and CUDA Configuration](02_cuda_setup.md) | [Main README](../../README.md) | [Step 04 — Reinforcement Learning with MJLab →](04_reinforcement_learning.md) |
+
+---
+
+**MicroDuck-RL-HRI** — Open Research and Simulation Framework for Human-Robot Interaction.
+
