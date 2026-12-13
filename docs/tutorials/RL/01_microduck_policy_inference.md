@@ -191,6 +191,103 @@ uv run play Mjlab-Velocity-Flat-MicroDuck \
 ```
 This allows the observation of several robot instances under the environment's evaluation configuration.
 
+### 2.5. Compare with Untrained Agents
+
+Execute a zero-action agent:
+
+```bash
+uv run play Mjlab-Velocity-Flat-MicroDuck \
+    --agent zero \
+    --viewer native \
+    --num-envs 1
+```
+Execute a random-action agent:
+
+```bash
+uv run play Mjlab-Velocity-Flat-MicroDuck \
+    --agent random \
+    --viewer native \
+    --num-envs 1
+```
+Compare these behaviors with the trained policy:
+
+| Agent | Expected Behavior |
+| :--- | :--- |
+| Zero | No learned corrective actions |
+| Random | Uncoordinated movements and possible falls |
+| Trained | Learned balance and velocity tracking |
+
+> [!NOTE]
+> MJLab playback may generate changing velocity commands
+> according to its environment configuration.
+>
+> Direct ONNX inference, introduced below, allows more
+> explicit control of the requested velocities.
+
+---
+
+## 3. Export a Policy to ONNX
+
+The `.pt` checkpoint is associated with the MJLab and RSL-RL training infrastructure.
+
+ONNX provides a portable representation of the policy that can be executed using ONNX Runtime.
+
+### 3.1. Create a Policy Directory
+
+From the MicroDuck RL repository:
+
+```bash
+mkdir -p exported_policies
+```
+Verify the selected checkpoint:
+
+```bash
+echo "$CHECKPOINT"
+```
+If a new terminal has been opened, define the "CHECKPOINT" variable again.
+
+### 3.2. Export the Local Checkpoint
+
+Execute:
+
+```bash
+uv run scripts/export.py Mjlab-Velocity-Flat-MicroDuck \
+    --checkpoint-file "$CHECKPOINT" \
+    --onnx-file exported_policies/microduck_walking.onnx
+```
+Verify the generated file:
+
+```bash
+ls -lh exported_policies/
+```
+Expected file:
+
+```text
+microduck_walking.onnx
+```
+
+<p align="center">
+    <img src="../../images/tutorials/rl/01_policy_inference/onnx_export.png"
+         alt="Successful export of a MicroDuck policy to ONNX"
+         width="750">
+</p>
+
+<p align="center">
+    <i>Exporting a trained MicroDuck policy to ONNX.</i>
+</p>
+
+> [!IMPORTANT]
+> Use the official MicroDuck RL export script.
+>
+> The exported policy must preserve the observation
+> normalization and action representation used during training.
+>
+> Exporting only the neural network weights manually may
+> result in a policy that behaves incorrectly during inference.
+
+### 2.3. Export from Weights & Biases
+
+
 
 
 
