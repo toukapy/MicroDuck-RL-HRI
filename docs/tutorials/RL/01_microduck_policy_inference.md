@@ -80,5 +80,119 @@ Two different approaches will be used:
 
 | Approach | Policy format | Purpose |
 | :--- | :--- | :--- |
-| MJLab playback | `.pt` | 
+| MJLab playback | `.pt` | Inspect checkpoints during training |
+| Direct MuJoCo Inference | `.onnx` | Execute motor policies independently of the training loop |
+
+Direct MuJoCo inference will be particularly useful when developing high-level renforcement learning environments in subsequent tutorials.
+
+---
+
+## 2. Visualize a Trained Policy
+
+This section assumes that a MicroDuck locomotion policy has already been trained using MJLab.
+
+For example:
+
+```bash
+uv run train Mjlab-Velocity-Flat-MicroDuck \
+    --env.scene.num-envs 4096
+```
+
+### 2.1. Locate Training Checkpoints
+
+List the available checkpoint files:
+
+```bash
+find logs -type f -name "model_*.pt"
+```
+The output should contain paths similar to:
+
+```text
+logs/rsl_rl/velocity/<run_name>/model_0.pt
+logs/rsl_rl/velocity/<run_name>/model_100.pt
+logs/rsl_rl/velocity/<run_name>/model_500.pt
+logs/rsl_rl/velocity/<run_name>/model_1000.pt
+```
+Each checkpoint represents the state of the policy at a particular training iteration.
+
+<p align="center">
+    <img src="../../images/tutorials/rl/01_policy_inference/checkpoints.png"
+         alt="MicroDuck reinforcement learning checkpoints"
+         width="750">
+</p>
+
+<p align="center">
+    <i>Checkpoint files generated during reinforcement learning.</i>
+</p>
+
+### 2.2. Select a Checkpoint
+
+Replace the following path with the actual checkpoint you want to evaluate:
+
+```bash
+CHECKPOINT="logs/rsl_rl/velocity/<run_name>/model_1000.pt"
+```
+Verify that the file exists:
+
+```bash
+ls -lh "$CHECKPOINT"
+```
+Alternatively, locate the most recently modified checkpoint:
+
+```bash
+CHECKPOINT=$(find logs -type f -name "model_*.pt" \
+    -printf '%T@ %p\n' \
+    | sort -nr \
+    | head -n 1 \
+    | cut -d' ' -f2-)
+
+echo "$CHECKPOINT"
+```
+Verify that the selected checkpoint belongs to the intended experiment.
+
+> [!NOTE]
+> The newest checkpoint is not necessarily the best policy.
+>
+> Policy selection should be based on evaluation results, rather than only the number of training iterations.
+
+### 2.3. Execute the Policy
+
+Run the selected checkpoint:
+
+```bash
+uv run play Mjlab-Velocity-Flat-MicroDuck \
+    --checkpoint-file "$CHECKPOINT" \
+    --viewer native \
+    --num-envs 1
+```
+A MuJoCo visualization window should open.
+
+The robot will execute the learned policy without updating its neural network parameters.
+
+<p align="center">
+    <img src="../../images/tutorials/rl/01_policy_inference/trained_policy.png"
+         alt="MicroDuck executing a trained PPO checkpoint"
+         width="800">
+</p>
+
+<p align="center">
+    <i>Visualization of a trained MicroDuck locomotion policy.</i>
+</p>
+
+### 2.4. Visualize Multiple Robots
+
+The same policy can be evaluated in several environments:
+
+```bash
+uv run play Mjlab-Velocity-Flat-MicroDuck \
+    --checkpoint-file "$CHECKPOINT" \
+    --viewer native \
+    --num-envs 16
+```
+This allows the observation of several robot instances under the environment's evaluation configuration.
+
+
+
+
+
 
