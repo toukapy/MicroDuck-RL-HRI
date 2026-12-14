@@ -1432,8 +1432,497 @@ The green target should chenge position every three seconds.
 > The objective is to verify scene manipulation independently
 > of motor control.
 
+### 5.6. Detect Collisions with Obstacles
+
+MuJoCo provides information about physical contacts through:
+
+```python
+data.ncon
+data.contact
+```
+The navigation agent must distinguish between:
+
+- Normal foot-ground contacts.
+- Robot self-collision
+- Robot-obstacle collisions.
+
+Only the third category will be used as the obstacle collision signal in our initial navigation task.  
+
+Add the following functions to `scene_utils.py`:
+
+```python
+def get_robot_geom_ids(model):
+    """Find geometries belonging to the robot subtree."""
+
+    trunk_id = get_object_id(
+        model,
+        mujoco.mjtObj.mjOBJ_BODY,
+        ROBOT_BODY
+    )
+
+    robot_body_ids = set()
+
+    for body_id in range(1, model.nbody):
+
+        current = body_id
+
+        while current != 0:
+
+            if current == trunk_id:
+
+                robot_body_ids.add(body_id)
+
+                break
+
+            current = int(
+                model.body_parentid[current]
+            )
+
+    return {
+        geom_id
+        for geom_id in range(model.ngeom)
+        if int(model.geom_bodyid[geom_id])
+        in robot_body_ids
+    }
 
 
+def get_obstacle_geom_ids(model):
+    """Find available obstacle geometries."""
+
+    obstacle_ids = set()
+
+    for name in OBSTACLE_GEOMS:
+
+        geom_id = mujoco.mj_name2id(
+            model,
+            mujoco.mjtObj.mjOBJ_GEOM,
+            name
+        )
+
+        if geom_id >= 0:
+            obstacle_ids.add(geom_id)
+
+    return obstacle_ids
+
+
+def detect_obstacle_contacts(
+    data,
+    robot_geom_ids,
+    obstacle_geom_ids
+):
+    """Return active robot-obstacle contact pairs."""
+
+    collisions = set()
+
+    for i in range(data.ncon):
+
+        contact = data.contact[i]
+
+        geom1 = int(contact.geom1)
+        geom2 = int(contact.geom2)
+
+        # Ignore separated or inactive contact pairs.
+        if contact.dist > 0.0:
+            continue
+
+        if contact.efc_address < 0:
+            continue
+
+        if (
+            geom1 in robot_geom_ids
+            and geom2 in obstacle_geom_ids
+        ):
+
+            collisions.add(
+                (geom1, geom2)
+            )
+
+        elif (
+            geom2 in robot_geom_ids
+            and geom1 in obstacle_geom_ids
+        ):
+
+            collisions.add(
+                (geom2, geom1)
+            )
+
+    return collisions
+```
+The geometry IDs should be cached when the simulation model is loaded.
+
+Example:
+
+```python
+robot_geoms = get_robot_geom_ids(model)
+
+obstacle_geoms = get_obstacle_geom_ids(model)
+```
+During the simulation, after updating the physics:
+
+```python
+collisions = detect_obstacle_contacts(
+    data,
+    robot_geoms,
+    obstacle_geoms
+)
+
+if collisions:
+    print("Robot-obstacle contact detected.")
+```
+This contact signal will later be used to calculate collision penalties.
+
+> [!NOTE]
+> A continuous collision can persist for several physics steps.
+>
+> Do not interpret every contact point or every physics step with a contact as a separate collision event.
+>
+> For evaluation, define whether you are counting episodes with collisions, collision durations or new collision events.
+
+### 5.7. Define Environment Boundaries
+
+The original MuJoCo scene contains an effectively unbounded floor.
+
+For reinforcement learning, we will introduce virtual boundaries rather than physical walls.
+
+Add:
+
+```python
+def is_out_of_bounds(
+    model,
+    data,
+    arena_limit=2.0
+):
+
+    position = get_robot_position(
+        model,
+        data
+    )
+
+    return bool(
+        abs(position[0]) > arena_limit
+        or abs(position[1]) > arena_limit
+    )
+```
+The initial task region is:
+
+```text
+X: [-2.0, 2.0] meters
+Y: [-2.0, 2.0] meters
+```
+This gives a virtual arena of 4 x 4 meters.
+
+An episode will eventually terminate when MicroDuck leaves this region.
+
+The boundaries are logical condition; they do not physically stop the robot.
+
+---
+
+## 6. Prepare the Environment for Reinforcement Learning
+
+### 6.1. Define the Environment State
+
+The custom scene now provides information that can be used to construct a high-level reinforcement learning environment.
+
+| Observation | Source |
+| :--- | :--- |
+| Robot position | `data.xpos` |
+| Robot orientation | `data.xmat` |
+| Target position | Target mocap body |
+| Target distance | Euclidean horizontal distance |
+| Target heading | Relative horizontal heading |
+| Obstacle contacts | `data.contact` |
+| Environment boundary | Robot world position |
+
+This information represents privileged simulator state.
+
+It is useful for initial experiments, but it does not necessarily correspond to information available on the physical robot.
+
+Future tutorials will introduce visual observations and simulated distance sensors.
+
+### 6.2. Define the Initial Observation Space
+
+For target reaching, a possible observation vector is:
+
+```python
+observation = [
+    relative_target_x,
+    relative_target_y,
+    distance_to_target,
+    np.sin(heading_error),
+    np.cos(heading_error)
+]
+```
+This produces a five-dimensional observation vector.
+
+For obstacle avoidance, additional observations will be required:
+
+```python
+observation = [
+    relative_target_x,
+    relative_target_y,
+    distance_to_target,
+    np.sin(heading_error),
+    np.cos(heading_error),
+    obstacle_distance_1,
+    obstacle_distance_2,
+    obstacle_distance_3
+]
+```
+The obstacle distances are proposed future observations.
+
+They have not yet been implemented in this tutorial.
+
+> [!IMPORTANT]
+> Collision detection alone is insufficient for effective obstacle avoidance.
+>
+> The agent should also receive information about obstacles before a collision occurs.
+>
+> This could be obtained through MuJoCo ray casting, simulated range sensors or depth images.
+
+### 6.3. Define the High-Level Action Space
+
+The high-level agent will produce two continuous actions:
+
+```text
+action = [forward_velocity, angular_velocity]
+```
+The actions will be normalized between -1 and 1.
+
+For example:
+
+```python
+vx = action[0] * 0.20
+
+wz = action[1] * 0.50
+```
+These are initial experimental velocity limits.
+
+The actual limits must be compatible with the pretrained motor policy.
+
+The commands will be passed to the existing MicroDuck motor controller.
+
+```mermaid
+flowchart TD
+
+    A["High-level PPO agent"]
+
+    B["Normalized action"]
+
+    C["Velocity command"]
+
+    D["Frozen MicroDuck motor policy"]
+
+    E["Joint-level actions"]
+
+    F["MuJoCo physics"]
+
+    G["New robot and environment state"]
+
+    A --> B
+    B --> C
+    C --> D
+    D --> E
+    E --> F
+    F --> G
+    G --> A
+```
+No direct joint-level learning is required for the initial navigation task.
+
+### 6.4. Define Target-Reaching Success
+
+An episode can be considered successful when the robot reaches a configurable distance from the target.
+
+```python
+def has_reached_target(
+    model,
+    data,
+    success_radius=0.12
+):
+
+    distance = get_target_distance(
+        model,
+        data
+    )
+
+    return distance <= success_radius
+```
+The initial success radius is 0.12 meters.
+
+This value should be adjusted according to the physical dimensions of MicroDuck and the task requirements.
+
+Reaching the navigation target does not imply physical contact or object grasping.
+
+### 6.5. Proposed Reward Function
+
+The target-reaching reward will primarily depend on progress towards the target.
+
+$$
+r_{progress} = d_{previous} - d_{current}
+$$
+
+The complete obstacle-avoidance reward could be:
+
+$$
+r_t =
+w_p r_{progress}
++ w_s r_{success}
+- w_c r_{collision}
+- w_f r_{fall}
+- w_t
+$$
+
+Example initial configuration:
+
+| Component | Initial Reward |
+| :--- | :---: |
+| Distance reduction | `2.0 * progress` |
+| Target reached | `+5.0` |
+| Obstacle collision | `-1.0` |
+| Robot falls | `-5.0` |
+| Each agent decision | `-0.01` |
+
+These values are initial design proposals.
+
+They will be evaluated and adjusted in the corresponding reinforcement learning tutorials.
+
+The fall-detection condition must still be implemented and validated.
+
+### 6.6. Environment Reset
+
+A complete reinforcement learning environment requires a reproducible reset procedure.
+
+The physical simulation can be reset using:
+
+```python
+mujoco.mj_resetDataKeyframe(
+    model,
+    data,
+    stand_id
+)
+```
+Or, when no compatible keyframe exists:
+
+```python
+mujoco.mj_resetData(model, data)
+```
+The target can then be repositioned:
+
+```python
+randomize_target(
+    model,
+    data,
+    rng
+)
+```
+Finally, update the simulation state:
+
+```python
+mujoco.mj_forward(
+    model,
+    data
+)
+```
+However, resetting MuJoCo alone is not sufficient when using a pretrained motor controller.
+
+The complete reset must also handle:
+
+- Motor policy observation history.
+- Previous motor actions.
+- Actuator controller state.
+- BAM command delay buffers.
+- Recurrent network state, if applicable.
+- High-level action commands.
+- Episode counters.
+- Reward accumulation.
+- Contact and termination information.
+
+These components will be incorporated into the `MicroDuckEnv` class in Tutorial 03.
+
+### 6.7. Proposed Environment Progression
+
+The difficulty of the environment will increase gradually.
+
+```mermaid
+flowchart TD
+
+    A["<b>Level 1</b><br/>Fixed target"]
+
+    B["<b>Level 2</b><br/>Random target positions"]
+
+    C["<b>Level 3</b><br/>Fixed obstacles"]
+
+    D["<b>Level 4</b><br/>Random obstacle configurations"]
+
+    E["<b>Level 5</b><br/>Visual observations"]
+
+    F["<b>Level 6</b><br/>Interactive HRI tasks"]
+
+    A --> B
+    B --> C
+    C --> D
+    D --> E
+    E --> F
+
+    classDef basic fill:#1e40af,color:#ffffff,stroke:#60a5fa
+    classDef navigation fill:#0f766e,color:#ffffff,stroke:#5eead4
+    classDef advanced fill:#6b21a8,color:#ffffff,stroke:#c084fc
+
+    class A,B basic
+    class C,D navigation
+    class E,F advanced
+```
+Once target reaching works, obstacle avoidance will be introduced.
+
+### 6.8. Extension: Physical Objects
+
+Future environments may require movable objects such as:
+
+- Footballs.
+- Toys.
+- Cubes.
+- Objects to be approached or manipulated.
+
+Unlike the navigation marker, a physically movable object requires dynamic properties and a joint.
+
+For example, the following MJCF fragment defines a movable ball:
+
+```xml
+<body name="hri_ball" pos="0.8 0.3 0.035">
+
+    <freejoint name="hri_ball_joint"/>
+
+    <geom name="hri_ball_geom"
+          type="sphere"
+          size="0.035"
+          mass="0.020"
+          rgba="1 0.3 0.1 1"
+          contype="1"
+          conaffinity="1"/>
+
+</body>
+```
+
+> [!WARNING]
+> Do not insert this fragment into the generated scenes without adapting their initialization code.
+>
+> A freejoint adds seven position coordinates and six velocity coordinates to the simulation model.
+>
+> Existing keyframes and inference scripts may require modifications to support these additional coordinates.
+
+If the installed MicroDuck RL repository contains a
+compatible `scene_ball.xml`, inspect that implementation
+before creating a new dynamic-object scene.
+
+```bash
+find src/mjlab_microduck/robot/microduck -name "*ball*.xml"
+```
+
+Physical-object manipulation and football environments
+will be developed separately.
+
+---
+
+**MicroDuck-RL-HRI** — Open Research and Simulation Framework for Human-Robot Interaction.
 
 
 
