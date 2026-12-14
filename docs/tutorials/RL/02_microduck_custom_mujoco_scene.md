@@ -176,6 +176,729 @@ For example:
 | `<mujoco>` | Root of the MJCF model |
 | `<include>` | Include an existing XML model |
 | `<worldbody>` | Define the physical environment |
+| `<body>` | Define an object or articulated body |
+| `<geom>` | Define geometry and collision properties |
+| `<site>` | Define a reference location |
+| `<camera>` | Define a simulated camera |
+| `<keyframe>` | Define saved simulation configurations |
+| `<freejoint>` | Allow a body to move freely |
+| `mocap="true"` | Allow a kinematic body to be repositioned |
+
+MuJoCo uses meters for geometric dimensions.
+
+For boxes, the `size` attribute specifies half-extents.
+
+For example:
+
+```xml
+<geom type="box" size="0.10 0.15 0.10"/>
+```
+This represents a box with dimensions:
+
+```text
+0.20 × 0.30 × 0.20 meters
+```
+For spheres, `size` represents the radius.
+
+For cylinders, the two size values represent the radius and half-height.
+
+---
+
+## 3. Create Custom MuJoCo Scenes
+
+### 3.1. Define the Project Structure
+
+Custom scene generation scripts will be stored inside MicroDuck-RL-HRI rather than the upstream MicroDuck RL repository.
+
+```text
+MicroDuck-RL-HRI/
+├── external/
+│   └── microduck_rl/
+├── reinforcement_learning/
+│   └── python_rl/
+│       ├── controllers/
+│       ├── environments/
+│       ├── scenes/
+│       │   ├── build_scenes.py
+│       │   ├── inspect_scene.py
+│       │   └── scene_utils.py
+│       ├── training/
+│       └── evaluation/
+└── README.md
+```
+Create the required directory:
+
+```bash
+cd ~/RL_HRI/MicroDuck-HRI
+
+mkdir -p reinforcement_learning/python_rl/scenes
+```
+The generated MJCF files will be placed next to the original MicroDuck scene.
+
+This preserves the existing relative paths to robot XML files and mesh assets.
+
+```text
+external/microduck_rl/
+└── src/mjlab_microduck/robot/microduck/
+    ├── scene.xml
+    ├── scene_hri_target.xml
+    ├── scene_hri_obstacles.xml
+    └── assets/
+```
+The generated XML files can be recreated using the version-controlled scene generation script.
+
+### 3.2. Design a Target-Reaching Environment
+
+The first environment contains:
+
+- MicroDuck.
+- The original flat floor.
+- A green navigation target.
+- An overhead camera.
+
+The target will be represented by a non-collidable kinematic body.
+
+This allows MicroDuck to reach the target without physically colliding with it.
+
+The following MJCF elements define the target:
+
+```xml
+<body name="hri_target"
+      pos="1.5 0 0.025"
+      mocap="true">
+
+    <geom name="hri_target_marker"
+          type="sphere"
+          size="0.025"
+          rgba="0.1 0.9 0.2 1"
+          contype="0"
+          conaffinity="0"/>
+
+    <site name="hri_target_site"
+          pos="0 0 0"
+          size="0.005"
+          rgba="1 1 1 1"/>
+
+</body>
+```
+The target is initially placed 1.5 meters along the world X axis.
+
+| Property | Value |
+| :--- | :--- |
+| Initial position | `(1.5, 0.0, 0.025)` |
+| Radius | 0.025 m |
+| Color | Green |
+| Collision enabled | No |
+| Repositionable | Yes |
+
+Using a mocap body allows the target to be repositioned through Python without adding new robot joints or changing the dimensions of the robot's generalized coordinates.
+
+<p align="center">
+    <img src="../../images/tutorials/rl/02_custom_scenes/target_reaching.png"
+         alt="MicroDuck and a green navigation target"
+         width="800">
+</p>
+
+<p align="center">
+    <i>Initial target-reaching environment.</i>
+</p>
+
+### 3.3. Design an Obstacle-Avoidance Environment
+
+The second environment adds three physical obstacles.
+
+| Object | Position XYZ (m) | Type | Full Dimensions |
+| :--- | :--- | :--- | :--- |
+| Obstacle 1 | `(0.65, 0.0, 0.10)` | Box | 0.20 × 0.30 × 0.20 m |
+| Obstacle 2 | `(0.95, -0.55, 0.075)` | Box | 0.30 × 0.20 × 0.15 m |
+| Obstacle 3 | `(1.15, 0.55, 0.125)` | Cylinder | Diameter 0.24 m, height 0.25 m |
+| Target | `(1.70, 0.20, 0.025)` | Sphere | Diameter 0.05 m |
+
+A physical obstacle can be defined as:
+
+```xml
+<body name="hri_obstacle_01"
+      pos="0.65 0 0.10">
+
+    <geom name="hri_obstacle_01_geom"
+          type="box"
+          size="0.10 0.15 0.10"
+          rgba="0.7 0.2 0.2 1"
+          friction="1.0 0.005 0.0001"
+          contype="1"
+          conaffinity="1"/>
+
+</body>
+```
+Unlike the navigation target, the obstacle has collision enabled.
+
+Because the obstacle does not contain a joint, it is fixed in the world.
+
+### 3.4. Collision Configuration
+
+MuJoCo uses the `contype` and `conaffinity` attributes to determine which geometries can collide.
+
+| Geometry | `contype` | `conaffinity` |
+| :--- | :---: | :---: |
+| Visual-only target | 0 | 0 |
+| Physical obstacle | 1 | 1 |
+
+A potential collision is enabled when the relevant bitmasks of two geometries are compatible.
+
+The existing MicroDuck model also contains collision geometries with different masks.
+
+Therefore, the actual collision behavior must be tested with the installed robot model.
+
+> [!NOTE]
+> The default MicroDuck model distinguishes between visual, ground-contact and self-collision geometries.
+>
+> Some robot surfaces may not collide with the new obstacles.
+> Do not assume that every visible part of the robot has an equivalent environmental collision geometry.
+>
+> An all-collisions model may be considered later, but it must first be checked for compatibility with the motor policy.
+
+### 3.5. Implement the Scene Generator
+
+Create the following file inside MicroDuck-RL-HRI:
+
+```text
+reinforcement_learning/python_rl/scenes/build_scenes.py
+```
+Add:
+
+```python
+from pathlib import Path
+import xml.etree.ElementTree as ET
+
+
+# Locate the MicroDuck-RL-HRI repository.
+ROOT = Path(__file__).resolve().parents[3]
+
+# Locate the upstream MicroDuck RL repository.
+MICRODUCK_RL = ROOT / "external" / "microduck_rl"
+
+MODEL_DIR = (
+    MICRODUCK_RL
+    / "src"
+    / "mjlab_microduck"
+    / "robot"
+    / "microduck"
+)
+
+BASE_SCENE = MODEL_DIR / "scene.xml"
+
+
+def add_target(worldbody, position):
+    """Add a repositionable, non-collidable target."""
+
+    body = ET.SubElement(
+        worldbody,
+        "body",
+        {
+            "name": "hri_target",
+            "pos": position,
+            "mocap": "true"
+        }
+    )
+
+    ET.SubElement(
+        body,
+        "geom",
+        {
+            "name": "hri_target_marker",
+            "type": "sphere",
+            "size": "0.025",
+            "rgba": "0.1 0.9 0.2 1",
+            "contype": "0",
+            "conaffinity": "0"
+        }
+    )
+
+    ET.SubElement(
+        body,
+        "site",
+        {
+            "name": "hri_target_site",
+            "pos": "0 0 0",
+            "size": "0.005",
+            "rgba": "1 1 1 1"
+        }
+    )
+
+
+def add_obstacle(
+    worldbody,
+    name,
+    position,
+    geometry_type,
+    size,
+    color
+):
+    """Add a fixed physical obstacle."""
+
+    body = ET.SubElement(
+        worldbody,
+        "body",
+        {
+            "name": name,
+            "pos": position
+        }
+    )
+
+    ET.SubElement(
+        body,
+        "geom",
+        {
+            "name": f"{name}_geom",
+            "type": geometry_type,
+            "size": size,
+            "rgba": color,
+            "friction": "1.0 0.005 0.0001",
+            "contype": "1",
+            "conaffinity": "1"
+        }
+    )
+
+
+def add_camera(worldbody):
+    """Add a fixed overhead camera."""
+
+    ET.SubElement(
+        worldbody,
+        "camera",
+        {
+            "name": "hri_overhead_camera",
+            "mode": "fixed",
+            "pos": "0.8 0 3.5",
+            "xyaxes": "1 0 0 0 1 0",
+            "fovy": "50"
+        }
+    )
+
+
+def build_scene(output_name, with_obstacles=False):
+
+    if not BASE_SCENE.is_file():
+        raise FileNotFoundError(
+            f"Original MicroDuck scene not found: {BASE_SCENE}"
+        )
+
+    # Always start from the original scene.
+    tree = ET.parse(BASE_SCENE)
+
+    root = tree.getroot()
+
+    worldbody = root.find("worldbody")
+
+    if worldbody is None:
+        raise RuntimeError(
+            "The original scene has no worldbody element."
+        )
+
+    root.set(
+        "model",
+        output_name.removesuffix(".xml")
+    )
+
+    if with_obstacles:
+
+        add_target(
+            worldbody,
+            position="1.70 0.20 0.025"
+        )
+
+        add_obstacle(
+            worldbody,
+            name="hri_obstacle_01",
+            position="0.65 0 0.10",
+            geometry_type="box",
+            size="0.10 0.15 0.10",
+            color="0.7 0.2 0.2 1"
+        )
+
+        add_obstacle(
+            worldbody,
+            name="hri_obstacle_02",
+            position="0.95 -0.55 0.075",
+            geometry_type="box",
+            size="0.15 0.10 0.075",
+            color="0.2 0.3 0.8 1"
+        )
+
+        add_obstacle(
+            worldbody,
+            name="hri_obstacle_03",
+            position="1.15 0.55 0.125",
+            geometry_type="cylinder",
+            size="0.12 0.125",
+            color="0.8 0.6 0.2 1"
+        )
+
+    else:
+
+        add_target(
+            worldbody,
+            position="1.5 0 0.025"
+        )
+
+    add_camera(worldbody)
+
+    # Keep the generated scene next to the original XML
+    # so relative include and mesh paths remain valid.
+    output_path = MODEL_DIR / output_name
+
+    ET.indent(tree, space="    ")
+
+    tree.write(
+        output_path,
+        encoding="utf-8",
+        xml_declaration=True
+    )
+
+    print(f"[OK] Generated: {output_path}")
+
+    return output_path
+
+
+def main():
+
+    build_scene(
+        "scene_hri_target.xml",
+        with_obstacles=False
+    )
+
+    build_scene(
+        "scene_hri_obstacles.xml",
+        with_obstacles=True
+    )
+
+    print("\nCustom MicroDuck scenes generated.")
+
+
+if __name__ == "__main__":
+    main()
+```
+
+### 3.6. Generate the Scenes
+
+From the MicroDuck-RL-HRI repository root:
+
+```bash
+python3 reinforcement_learning/python_rl/scenes/build_scenes.py
+```
+Expected output:
+
+```text
+[OK] Generated: .../scene_hri_target.xml
+[OK] Generated: .../scene_hri_obstacles.xml
+
+Custom MicroDuck scenes generated.
+```
+Verify the generated files:
+
+```bash
+cd external/microduck_rl
+```
+
+```bash
+ls -lh src/mjlab_microduck/robot/microduck/scene_hri_*.xml
+```
+The generated files can be inspected with:
+
+```bash
+cat src/mjlab_microduck/robot/microduck/scene_hri_obstacles.xml
+```
+
+> [!IMPORTANT]
+> Modify `build_scenes.py` when introducing new environment configurations.
+>
+> Running the generator again replaces the generated scenes, but does not modify the original `scene.xml`.
+
+---
+
+## 4. Visualize and Control MicroDuck
+
+### 4.1. Verify the Mode Dimensions
+
+Before executing a learned policy, verify that introducing objects has not changed the robot's joint or actuator layout.
+
+Create:
+
+```text
+reinforcement_learning/python_rl/scenes/inspect_scene.py
+```
+Add:
+
+```python
+from pathlib import Path
+
+import mujoco
+
+
+ROOT = Path(__file__).resolve().parents[3]
+
+MODEL_DIR = (
+    ROOT
+    / "external"
+    / "microduck_rl"
+    / "src"
+    / "mjlab_microduck"
+    / "robot"
+    / "microduck"
+)
+
+
+def get_names(model, object_type, count):
+
+    return [
+        mujoco.mj_id2name(model, object_type, i)
+        for i in range(count)
+    ]
+
+
+def inspect_model(path):
+
+    model = mujoco.MjModel.from_xml_path(str(path))
+
+    print(f"\nScene: {path.name}")
+    print(f"Position dimensions: {model.nq}")
+    print(f"Velocity dimensions: {model.nv}")
+    print(f"Actuators: {model.nu}")
+    print(f"Joints: {model.njnt}")
+    print(f"Bodies: {model.nbody}")
+    print(f"Geometries: {model.ngeom}")
+    print(f"Sensors: {model.nsensor}")
+    print(f"Cameras: {model.ncam}")
+    print(f"Mocap bodies: {model.nmocap}")
+
+    return model
+
+
+def check_compatibility(original, custom):
+
+    assert original.nq == custom.nq, \
+        "Position dimensions changed."
+
+    assert original.nv == custom.nv, \
+        "Velocity dimensions changed."
+
+    assert original.nu == custom.nu, \
+        "Actuator dimensions changed."
+
+    assert original.njnt == custom.njnt, \
+        "Joint count changed."
+
+    assert original.nsensordata == custom.nsensordata, \
+        "Sensor data dimensions changed."
+
+    joint_names_original = get_names(
+        original,
+        mujoco.mjtObj.mjOBJ_JOINT,
+        original.njnt
+    )
+
+    joint_names_custom = get_names(
+        custom,
+        mujoco.mjtObj.mjOBJ_JOINT,
+        custom.njnt
+    )
+
+    assert joint_names_original == joint_names_custom, \
+        "Joint order changed."
+
+    actuator_names_original = get_names(
+        original,
+        mujoco.mjtObj.mjOBJ_ACTUATOR,
+        original.nu
+    )
+
+    actuator_names_custom = get_names(
+        custom,
+        mujoco.mjtObj.mjOBJ_ACTUATOR,
+        custom.nu
+    )
+
+    assert actuator_names_original == actuator_names_custom, \
+        "Actuator order changed."
+
+    assert original.opt.timestep == custom.opt.timestep, \
+        "Physics timestep changed."
+
+    print("[OK] Basic robot model compatibility verified.")
+
+
+def main():
+
+    original = inspect_model(
+        MODEL_DIR / "scene.xml"
+    )
+
+    for filename in [
+        "scene_hri_target.xml",
+        "scene_hri_obstacles.xml"
+    ]:
+
+        custom = inspect_model(
+            MODEL_DIR / filename
+        )
+
+        check_compatibility(
+            original,
+            custom
+        )
+
+
+if __name__ == "__main__":
+    main()
+```
+Execute the script using the MicroDuck RL Python environment:
+
+```bash
+cd ~/RL_HRI/MicroDuck-HRI/external/microduck_rl
+```
+
+```bash
+uv run python \
+    ../../reinforcement_learning/python_rl/scenes/inspect_scene.py
+```
+The following values should remain unchanged:
+
+| Property | Original vs Custom Scene |
+| :--- | :--- |
+| `nq` | Same |
+| `nv` | Same |
+| `nu` | Same |
+| Number of robot joints | Same |
+| Joint ordering | Same |
+| Actuator ordering | Same |
+| Sensor data dimensions | Same |
+| Physics timestep | Same |
+
+The following values may increase:
+
+- Number of bodies.
+- Number of geometries.
+- Number of cameras.
+- Number of mocap bodies.
+
+> [!NOTE]
+> These checks verify basic structural compatibility.
+> They do not prove that the motor policy will behave
+> correctly in the modified environment.
+>
+> Actual inference must also be tested.
+
+### 4.2. Select a Locomotion Policy
+
+Use a compatible pretrained policy downloaded in Tutorial 01:
+
+```bash
+POLICY="pretrained_policies/velstand.onnx"
+```
+Alternatively, use your own trained policy:
+
+```bash
+POLICY="exported_policies/microduck_walking.onnx"
+```
+Verify that the selected file exists:
+
+```bash
+ls -lh "$POLICY"
+```
+All subsequent examples assume a compatible unified-command policy that uses the `--new-cmd-obs` argument.
+
+For older policies, follow the observation-layout instructions described in Tutorial 01.
+
+### 4.3. Execute the Target-Reaching Scene
+
+Define the model directory:
+
+```bash
+SCENE_DIR="src/mjlab_microduck/robot/microduck"
+```
+Execute:
+
+```bash
+uv run scripts/infer_policy.py \
+    --scene "$SCENE_DIR/scene_hri_target.xml" \
+    --walking "$POLICY" \
+    --new-cmd-obs \
+    --lin-vel-x 0.0
+```
+MicroDuck should appear inside MuJoCo with the green navigation target.
+
+<p align="center">
+    <img src="../../images/tutorials/rl/02_custom_scenes/target_inference.png"
+         alt="MicroDuck executing a policy in the target-reaching scene"
+         width="800">
+</p>
+
+<p align="center">
+    <i>Motor policy inference in the custom target-reaching scene.</i>
+</p>
+
+Use the keyboard controls introduced in Tutorial 01 to move towards the target.
+
+The current upstream inference implementation captures movement commands from the terminal.
+
+### 4.4. Execute the Obstacle-Avoidance Scene
+
+Stop the previous simulation.
+
+Execute:
+
+```bash
+uv run scripts/infer_policy.py \
+    --scene "$SCENE_DIR/scene_hri_obstacles.xml" \
+    --walking "$POLICY" \
+    --new-cmd-obs \
+    --lin-vel-x 0.0
+```
+MicroDuck should appear together with the target and three obstacles.
+
+<p align="center">
+    <img src="../../images/tutorials/rl/02_custom_scenes/obstacle_inference.png"
+         alt="MicroDuck surrounded by physical obstacles in MuJoCo"
+         width="850">
+</p>
+
+<p align="center">
+    <i>MicroDuck executing a locomotion policy in the
+    obstacle-avoidance environment.</i>
+</p>
+
+Manually control the robot and attempt to:
+
+1. Walk towards the target
+2. Rotate around an obstacle
+3. Approach an obstacle slowly
+4. Observe physical contacts
+5. Reach the target without falling
+
+### 4.5. Verify the Camera
+
+The generated scenes contain a fixed overhead camera called:
+
+```text
+hri_overhead_camera
+```
+Select it from the available cameras in the MuJoCo viewer.
+
+The overhead camera is useful for:
+
+- Recording navigation trajectories.
+- Visualizing obstacle positions.
+- Evaluating target-reaching behavior.
+- Generating experimental figures.
+
+
+
+
+
+
+
+
+
 
 
 
