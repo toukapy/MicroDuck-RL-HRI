@@ -891,12 +891,546 @@ The overhead camera is useful for:
 - Evaluating target-reaching behavior.
 - Generating experimental figures.
 
+<p align="center">
+    <img src="../../images/tutorials/rl/02_custom_scenes/overhead_camera.png"
+         alt="Overhead view of the MicroDuck navigation environment"
+         width="800">
+</p>
+
+<p align="center">
+    <i>Overhead camera showing the robot, obstacles and target.</i>
+</p>
+
+> [!IMPORTANT]
+> The pretrained motor policy controls locomotion.
+>
+> It does not currently receive the target position or
+> obstacle information as task observations.
+>
+> Autonomous navigation will be implemented in the
+> following reinforcement learning tutorials.
+
+---
+
+## 5. Access and Modify the Environment from Python
+
+MuJoCo exposes the compiled simulation model through `MjModel` and the current simulation state through `MjData`.
+
+We will use these interfaces to retrieve environment information and modify the target position.
+
+### 5.1. Create Environment Utility Functions
+
+Create:
+
+```text
+reinforcement_learning/python_rl/scenes/scene_utils.py
+```
+Add:
+
+```python
+import mujoco
+import numpy as np
 
 
+ROBOT_BODY = "trunk_base"
+
+TARGET_BODY = "hri_target"
+
+OBSTACLE_GEOMS = (
+    "hri_obstacle_01_geom",
+    "hri_obstacle_02_geom",
+    "hri_obstacle_03_geom"
+)
 
 
+def get_object_id(model, object_type, name):
+    """Retrieve a MuJoCo object ID by name."""
+
+    object_id = mujoco.mj_name2id(
+        model,
+        object_type,
+        name
+    )
+
+    if object_id < 0:
+        raise ValueError(
+            f"MuJoCo object not found: {name}"
+        )
+
+    return object_id
 
 
+def get_robot_position(model, data):
+    """Return the robot trunk position in world coordinates."""
+
+    body_id = get_object_id(
+        model,
+        mujoco.mjtObj.mjOBJ_BODY,
+        ROBOT_BODY
+    )
+
+    return data.xpos[body_id].copy()
+
+
+def get_target_position(model, data):
+    """Return the navigation target position."""
+
+    body_id = get_object_id(
+        model,
+        mujoco.mjtObj.mjOBJ_BODY,
+        TARGET_BODY
+    )
+
+    return data.xpos[body_id].copy()
+
+
+def get_target_distance(model, data):
+    """Calculate horizontal distance to the target."""
+
+    robot = get_robot_position(model, data)
+
+    target = get_target_position(model, data)
+
+    return float(
+        np.linalg.norm(
+            target[:2] - robot[:2]
+        )
+    )
+
+
+def get_relative_target(model, data):
+    """Express the target position in the robot body frame."""
+
+    body_id = get_object_id(
+        model,
+        mujoco.mjtObj.mjOBJ_BODY,
+        ROBOT_BODY
+    )
+
+    robot_position = data.xpos[body_id]
+
+    robot_rotation = data.xmat[body_id].reshape(3, 3)
+
+    target_position = get_target_position(
+        model,
+        data
+    )
+
+    relative_world = (
+        target_position - robot_position
+    )
+
+    relative_robot = (
+        robot_rotation.T @ relative_world
+    )
+
+    return relative_robot
+
+
+def get_target_heading(model, data):
+    """Calculate horizontal heading error in radians."""
+
+    body_id = get_object_id(
+        model,
+        mujoco.mjtObj.mjOBJ_BODY,
+        ROBOT_BODY
+    )
+
+    rotation = data.xmat[body_id].reshape(3, 3)
+
+    robot_yaw = np.arctan2(
+        rotation[1, 0],
+        rotation[0, 0]
+    )
+
+    displacement = (
+        get_target_position(model, data)
+        - get_robot_position(model, data)
+    )
+
+    target_yaw = np.arctan2(
+        displacement[1],
+        displacement[0]
+    )
+
+    error = target_yaw - robot_yaw
+
+    # Normalize to [-pi, pi].
+    return float(
+        np.arctan2(
+            np.sin(error),
+            np.cos(error)
+        )
+    )
+
+
+def set_target_position(model, data, x, y, z=0.025):
+    """Move the target without modifying robot coordinates."""
+
+    body_id = get_object_id(
+        model,
+        mujoco.mjtObj.mjOBJ_BODY,
+        TARGET_BODY
+    )
+
+    mocap_id = model.body_mocapid[body_id]
+
+    if mocap_id < 0:
+        raise RuntimeError(
+            "The target is not a mocap body."
+        )
+
+    data.mocap_pos[mocap_id] = np.array(
+        [x, y, z],
+        dtype=np.float64
+    )
+
+    # Update derived body positions and geometry information.
+    mujoco.mj_forward(model, data)
+```
+
+### 5.2. Retrieve Robot and Target Positions
+
+Create a temporary test script:
+
+```text
+reinforcement_learning/python_rl/scenes/test_scene.py
+```
+Add:
+
+```python
+from pathlib import Path
+
+import mujoco
+
+from scene_utils import (
+    get_robot_position,
+    get_target_position,
+    get_target_distance,
+    get_relative_target,
+    get_target_heading,
+    set_target_position
+)
+
+
+ROOT = Path(__file__).resolve().parents[3]
+
+SCENE = (
+    ROOT
+    / "external"
+    / "microduck_rl"
+    / "src"
+    / "mjlab_microduck"
+    / "robot"
+    / "microduck"
+    / "scene_hri_target.xml"
+)
+
+
+model = mujoco.MjModel.from_xml_path(str(SCENE))
+
+data = mujoco.MjData(model)
+
+stand_id = mujoco.mj_name2id(
+    model,
+    mujoco.mjtObj.mjOBJ_KEY,
+    "STAND"
+)
+
+if stand_id >= 0:
+    mujoco.mj_resetDataKeyframe(
+        model,
+        data,
+        stand_id
+    )
+else:
+    mujoco.mj_resetData(model, data)
+
+set_target_position(
+    model,
+    data,
+    x=1.5,
+    y=0.0
+)
+
+print("Robot position:")
+print(get_robot_position(model, data))
+
+print("\nTarget position:")
+print(get_target_position(model, data))
+
+print("\nDistance to target:")
+print(get_target_distance(model, data))
+
+print("\nTarget position in robot coordinates:")
+print(get_relative_target(model, data))
+
+print("\nHeading error in radians:")
+print(get_target_heading(model, data))
+```
+Execute from the MicroDuck RL repository:
+
+```bash
+uv run python ../../reinforcement_learning/python_rl/scenes/test_scene.py
+```
+Example output:
+
+```text
+Robot position:
+[0.   0.   0.12]
+
+Target position:
+[1.5   0.    0.025]
+
+Distance to target:
+1.5
+
+Target position in robot coordinates:
+[ 1.5    0.    -0.095]
+
+Heading error in radians:
+0.0
+```
+The exact values depend on the robot's initial pose.
+
+### 5.3. World and Robot Coordinates
+
+The target position is initially expressed in the MuJoCo world coordinate system.
+
+For navigation, the target should normally be expressed relative to the robot.
+
+```mermaid
+flowchart TD
+
+    A["Target position in world coordinates"]
+
+    B["Robot position and orientation"]
+
+    C["Coordinate transformation"]
+
+    D["Relative target position"]
+
+    E["Distance and heading error"]
+
+    A --> C
+    B --> C
+    C --> D
+    D --> E
+```
+The relative target position is calculated as:
+
+$$
+p_{relative} =
+R_{robot}^{T}
+\left(p_{target} - p_{robot}\right)
+$$
+
+Where: 
+
+- $p_{target}$ is the target position.
+- $p_{robot}$ is the robot position.
+- $R_{robot}$ is the robot orientation matrix.
+
+This information will subsequently be included in the
+observation space of the reinforcement learning agent.
+
+> [!NOTE]
+> The relative XYZ position uses the full robot body frame.
+>
+> For horizontal navigation, heading error is calculated
+> separately using the projected forward direction.
+
+### 5.4. Randomize the Target Position
+
+The target must appear in different positions during reinforcement learning.
+
+For the obstacle-free scene, a simple approach is to sample random target coordinates.
+
+Add the following function to `scene_utils.py`:
+
+```python
+def randomize_target(
+    model,
+    data,
+    rng,
+    arena_limit=1.8,
+    min_distance=0.5
+):
+    """Sample a navigation target in the obstacle-free arena."""
+
+    robot = get_robot_position(model, data)
+
+    for _ in range(1000):
+
+        x = rng.uniform(
+            -arena_limit,
+            arena_limit
+        )
+
+        y = rng.uniform(
+            -arena_limit,
+            arena_limit
+        )
+
+        distance = np.linalg.norm(
+            np.array([x, y]) - robot[:2]
+        )
+
+        if distance >= min_distance:
+
+            set_target_position(
+                model,
+                data,
+                x,
+                y
+            )
+
+            return np.array(
+                [x, y],
+                dtype=np.float64
+            )
+
+    raise RuntimeError(
+        "Unable to sample a valid target."
+    )
+```
+Using a NumPy random generator allows experiments to be reproduced using a fixed seed.
+
+Example:
+
+```python
+import numpy as np
+
+from scene_utils import randomize_target
+
+rng = np.random.default_rng(seed=42)
+
+position = randomize_target(
+    model,
+    data,
+    rng
+)
+
+print("New target:", position)
+```
+
+> [!IMPORTANT]
+> This sampling function is intended for the obstacle-free scene.
+>
+> In the obstacle-avoidance environment, targets must also
+> be checked against obstacle geometry and navigable space.
+>
+> A target should not be placed inside an obstacle or in
+> an unreachable location.
+
+### 5.5. Visualize Randomized Targets
+
+Create:
+
+```text
+reinforcement_learning/python_rl/scenes/preview_targets.py
+```
+Add:
+
+```python
+from pathlib import Path
+import time
+
+import mujoco
+import mujoco.viewer
+import numpy as np
+
+from scene_utils import randomize_target
+
+
+ROOT = Path(__file__).resolve().parents[3]
+
+SCENE = (
+    ROOT
+    / "external"
+    / "microduck_rl"
+    / "src"
+    / "mjlab_microduck"
+    / "robot"
+    / "microduck"
+    / "scene_hri_target.xml"
+)
+
+
+model = mujoco.MjModel.from_xml_path(str(SCENE))
+
+data = mujoco.MjData(model)
+
+stand_id = mujoco.mj_name2id(
+    model,
+    mujoco.mjtObj.mjOBJ_KEY,
+    "STAND"
+)
+
+if stand_id >= 0:
+
+    mujoco.mj_resetDataKeyframe(
+        model,
+        data,
+        stand_id
+    )
+
+mujoco.mj_forward(model, data)
+
+rng = np.random.default_rng(seed=42)
+
+last_update = time.monotonic() - 3.0
+
+
+with mujoco.viewer.launch_passive(model, data) as viewer:
+
+    while viewer.is_running():
+
+        now = time.monotonic()
+
+        if now - last_update >= 3.0:
+
+            with viewer.lock():
+
+                position = randomize_target(
+                    model,
+                    data,
+                    rng
+                )
+
+            print("Target:", position)
+
+            last_update = now
+
+        viewer.sync()
+
+        time.sleep(0.02)
+```
+Execute:
+
+```bash
+uv run python ../../reinforcement_learning/python_rl/scenes/preview_targets.py
+```
+The green target should chenge position every three seconds.
+
+<p align="center">
+    <img src="../../images/tutorials/rl/02_custom_scenes/random_targets.png"
+         alt="Different randomized target locations around MicroDuck"
+         width="800">
+</p>
+
+<p align="center">
+    <i>Random target positions generated using a reproducible seed.</i>
+</p>
+
+> [!NOTE]
+> This script only visualizes environment states.
+>
+> It intentionally does not advance physics or execute
+> the MicroDuck motor policy.
+>
+> The objective is to verify scene manipulation independently
+> of motor control.
 
 
 
