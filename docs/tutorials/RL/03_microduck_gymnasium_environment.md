@@ -1665,6 +1665,497 @@ It does not learn and does not avoid obstacles.
 
 ### 4.3. Visualize the Classical Controller
 
+Create:
+
+```text
+reinforcement_learning/python_rl/preview_environment.py
+```
+Add:
+
+```python
+import time
+
+from environments.microduck_env import (
+    MicroDuckEnv
+)
+
+from evaluation.reactive_controller import (
+    reactive_action
+)
+
+
+def main():
+
+    env = MicroDuckEnv(
+        render_mode="human"
+    )
+
+    try:
+
+        observation, info = env.reset(
+            seed=42,
+            options={
+                "target_xy": (0.8, 0.0)
+            }
+        )
+
+        while env.viewer.is_running():
+
+            start = time.monotonic()
+
+            action = reactive_action(info)
+
+            (
+                observation,
+                reward,
+                terminated,
+                truncated,
+                info
+            ) = env.step(action)
+
+            print(
+                f"Distance: "
+                f"{info['distance_to_target']:.3f} m | "
+                f"Reward: {reward:.3f}"
+            )
+
+            if terminated or truncated:
+
+                print(
+                    "Episode finished:",
+                    info["termination_reason"]
+                )
+
+                observation, info = env.reset()
+
+            elapsed = time.monotonic() - start
+
+            time.sleep(
+                max(
+                    0.0,
+                    env.high_level_dt - elapsed
+                )
+            )
+
+    finally:
+
+        env.close()
+
+
+if __name__ == "__main__":
+
+    main()
+```
+Execute:
+
+```bash
+run_rl python "$RL_DIR/preview_environment.py"
+```
+A MuJoCo viewer should open.
+
+MicroDuck should attempt to move towards the green target using the reactive controller.
+
+After each episode, a new target will be generated.
+
+<p align="center">
+    <img src="../../images/tutorials/rl/03_gymnasium/reactive_controller.png"
+         alt="MicroDuck moving towards a target using a reactive controller"
+         width="850">
+</p>
+
+<p align="center">
+    <i>MicroDuck navigating using a conventional controller
+    before reinforcement learning.</i>
+</p>
+
+> [!IMPORTANT]
+> Verify that MicroDuck can reach at least a simple target positioned directly in front of it.
+>
+> Also verify that it can rotate towards a lateral target.
+>
+> If the robot cannot execute these movements, investigate the motor policy before starting PPO training.
+
+### 4.4 Verify Episode Terminations
+
+Manually test the following situations:
+
+| Test | Expected Result |
+| :--- | :--- |
+| Target in front of MicroDuck | Robot attempts to reach it |
+| Target to the left | Robot rotates left |
+| Target to the right | Robot rotates right |
+| Target reached | `terminated=True` |
+| Robot falls | `terminated=True` |
+| Robot leaves arena | `terminated=True` |
+| Episode reaches time limit | `truncated=True` |
+| Episode reset | Robot and controller return to initial state |
+
+The next tutorial will implement a more systematic evaluation of these conditions.
+
+---
+
+## 5. Run an Initial PPO Training Experiment
+
+This section verifies the complete training pipeline.
+
+It is not intended to produce a fully optimized navigation policy.
+
+### 5.1. Create the Training Script
+
+Create:
+
+```text
+reinforcement_learning/python_rl/train_smoke_test.py
+```
+Add:
+
+```python
+from pathlib import Path
+
+from stable_baselines3 import PPO
+
+from stable_baselines3.common.monitor import (
+    Monitor
+)
+
+from environments.microduck_env import (
+    MicroDuckEnv
+)
+
+
+ROOT = Path(__file__).resolve().parent
+
+LOG_DIR = ROOT / "logs" / "smoke_test"
+
+POLICY_DIR = ROOT / "policies"
+
+
+def main():
+
+    LOG_DIR.mkdir(
+        parents=True,
+        exist_ok=True
+    )
+
+    POLICY_DIR.mkdir(
+        parents=True,
+        exist_ok=True
+    )
+
+    env = MicroDuckEnv(
+        render_mode=None
+    )
+
+    env = Monitor(
+        env,
+        filename=str(LOG_DIR / "monitor.csv"),
+        info_keywords=(
+            "is_success",
+            "fell_over",
+            "out_of_bounds",
+            "distance_to_target",
+            "path_length",
+            "termination_reason"
+        )
+    )
+
+    try:
+
+        model = PPO(
+            policy="MlpPolicy",
+            env=env,
+            learning_rate=3e-4,
+            n_steps=128,
+            batch_size=64,
+            gamma=0.99,
+            gae_lambda=0.95,
+            ent_coef=0.01,
+            verbose=1,
+            device="cpu",
+            seed=42,
+            tensorboard_log=str(LOG_DIR),
+            policy_kwargs={
+                "net_arch": {
+                    "pi": [64, 64],
+                    "vf": [64, 64]
+                }
+            }
+        )
+
+        model.learn(
+            total_timesteps=1024,
+            tb_log_name="PPO"
+        )
+
+        output_path = (
+            POLICY_DIR
+            / "microduck_gymnasium_smoke_test"
+        )
+
+        model.save(
+            str(output_path)
+        )
+
+        print(
+            f"\nSaved policy: {output_path}.zip"
+        )
+
+    finally:
+
+        env.close()
+
+
+if __name__ == "__main__":
+
+    main()
+```
+
+### 5.2. Execute PPO Training
+
+From the MicroDuck RL repository:
+
+```bash
+run_rl python "$RL_DIR/train_smoke_test.py"
+```
+Expected terminal structure:
+
+```text
+Using cpu device
+
+---------------------------------
+| rollout/           |          |
+|    ep_len_mean     | ...      |
+|    ep_rew_mean     | ...      |
+| time/              |          |
+|    fps             | ...      |
+|    iterations      | ...      |
+|    total_timesteps | ...      |
+---------------------------------
+```
+The actual numerical values depend on the pretrained motor policy and the behavior of the environment.
+
+<p align="center">
+    <img src="../../images/tutorials/rl/03_gymnasium/ppo_training.png"
+         alt="Training a high-level MicroDuck policy using PPO"
+         width="800">
+</p>
+
+### 5.3. Monitor Training with TensorBoard
+
+Open another Ubuntu terminal.
+
+Navigate to the upstream repository:
+
+```bash
+cd ~/RL_HRI/MicroDuck-HRI/external/microduck_rl
+```
+Launch TensorBoard:
+
+```bash
+uv run --with tensorboard tensorboard \
+    --logdir ../../reinforcement_learning/python_rl/logs \
+    --host 127.0.0.1 \
+    --port 6006
+```
+Open the following address in the browser:
+
+```text
+http://localhost:6006
+```
+Monitor:
+
+| Metric | Desired Evolution |
+| :--- | :--- |
+| `rollout/ep_rew_mean` | Generally increase |
+| `rollout/success_rate` | Increase |
+| `train/value_loss` | Remain controlled |
+| `train/approx_kl` | Remain controlled |
+| `train/entropy_loss` | Monitor exploration |
+| `train/std` | Avoid premature collapse |
+
+The mean episode length does not necessarily need to increase.
+
+For target reaching, a successful agent may complete the task faster, reducing its average episode length.
+
+The `monitor.csv` file also records:
+
+- Falls.
+- Final distance to the target.
+- Successful episodes.
+- Path length.
+- Termination reason.
+
+<p align="center">
+    <img src="../../images/tutorials/rl/03_gymnasium/tensorboard.png"
+         alt="Stable-Baselines3 training metrics in TensorBoard"
+         width="850">
+</p>
+
+> [!NOTE]
+> The smoke test uses only 1,024 high-level transitions.
+>
+> This is sufficient to verify the training interface
+> and model saving, but not necessarily sufficient to
+> learn a successful navigation policy.
+
+---
+
+## 6. Visualize the Learned Policy
+
+After the initial training experiment, the new policy can be loaded and evaluated inside MuJoCo.
+
+### 6.1. Verify the Saved Model
+
+Execute:
+
+```bash
+ls -lh "$RL_DIR/policies"
+```
+
+Expected output:
+
+```text
+microduck_gymnasium_smoke_test.zip
+```
+Remember that two different policies are involved:
+
+| File | Function |
+| :--- | :--- |
+| `velstand.onnx` | Existing low-level motor policy |
+| `microduck_gymnasium_smoke_test.zip` | Newly trained high-level policy |
+
+Both policies are required to execute the complete system.
+
+### 6.2. Create the Playback Script
+
+Create:
+
+```text
+reinforcement_learning/python_rl/play_policy.py
+```
+
+Add:
+
+```python
+from pathlib import Path
+import argparse
+import time
+
+from stable_baselines3 import PPO
+
+from environments.microduck_env import (
+    MicroDuckEnv
+)
+
+
+ROOT = Path(__file__).resolve().parent
+
+
+def main():
+
+    parser = argparse.ArgumentParser()
+
+    parser.add_argument(
+        "--model",
+        type=Path,
+        default=(
+            ROOT
+            / "policies"
+            / "microduck_gymnasium_smoke_test.zip"
+        )
+    )
+
+    parser.add_argument(
+        "--motor-policy",
+        type=Path,
+        default=None
+    )
+
+    parser.add_argument(
+        "--seed",
+        type=int,
+        default=42
+    )
+
+    args = parser.parse_args()
+
+    env = MicroDuckEnv(
+        policy_path=args.motor_policy,
+        render_mode="human"
+    )
+
+    try:
+
+        model = PPO.load(
+            str(args.model),
+            env=env,
+            device="cpu"
+        )
+
+        observation, info = env.reset(
+            seed=args.seed
+        )
+
+        episode = 1
+
+        total_reward = 0.0
+
+        while env.viewer.is_running():
+
+            start = time.monotonic()
+
+            action, _ = model.predict(
+                observation,
+                deterministic=True
+            )
+
+            (
+                observation,
+                reward,
+                terminated,
+                truncated,
+                info
+            ) = env.step(action)
+
+            total_reward += reward
+
+            if terminated or truncated:
+
+                print(
+                    f"Episode {episode} | "
+                    f"Reward: {total_reward:.3f} | "
+                    f"Success: {info['is_success']} | "
+                    f"Distance: {info['distance_to_target']:.3f} m | "
+                    f"Reason: {info['termination_reason']}"
+                )
+
+                episode += 1
+
+                total_reward = 0.0
+
+                observation, info = env.reset()
+
+            elapsed = time.monotonic() - start
+
+            time.sleep(
+                max(
+                    0.0,
+                    env.high_level_dt - elapsed
+                )
+            )
+
+    finally:
+
+        env.close()
+
+
+if __name__ == "__main__":
+
+    main()
+```
+
+### 6.3. Execute the Learned Policy
+
 
 
 
