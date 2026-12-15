@@ -11,6 +11,24 @@
 
 ---
 
+To avoid repeating the same arguments throughout the tutorial,
+define the following shell function:
+
+```bash
+run_rl() {
+    uv run \
+        --with gymnasium \
+        --with stable-baselines3 \
+        --with tensorboard \
+        "$@"
+}
+```
+
+The function is only available in the current terminal.
+Define it again when opening another terminal.
+
+---
+
 ## 1. Overview
 
 This tutorial explains how to integrate the MicroDuck robot with Gymnasium and Stable-Baselines3 using MuJoCo directly.
@@ -2156,19 +2174,62 @@ if __name__ == "__main__":
 
 ### 6.3. Execute the Learned Policy
 
+Run:
 
+```bash
+run_rl python "$RL_DIR/play_policy.py"
+```
+Alternatively, specify both policies explicitly:
 
+```bash
+run_rl python "$RL_DIR/play_policy.py" \
+    --model "$RL_DIR/policies/microduck_gymnasium_smoke_test.zip" \
+    --motor-policy "$MICRODUCK_POLICY"
+```
 
+The MuJoCo viewer will display MicroDuck executing the newly trained high-level policy.
 
+No additional learning occurs during this process.
 
+<p align="center">
+    <img src="../../images/tutorials/rl/03_gymnasium/learned_policy.png"
+         alt="MicroDuck executing a learned high-level policy"
+         width="850">
+</p>
 
+<p align="center">
+    <i>Visualization of a high-level reinforcement learning
+    policy controlling MicroDuck in MuJoCo.</i>
+</p>
 
+### 6.4. Compare the Controllers
 
+The environment now supports three different approaches:
 
+| Controller | Description |
+| :--- | :--- |
+| Random | Samples random velocity commands |
+| Reactive | Uses distance and heading information |
+| PPO | Uses a learned navigation policy |
 
+The following tutorial will compare these approaches quantitatively using longer training experiments and previously unseen target positions.
 
+### 6.5. Recommended Evaluation Metrics
 
+| Metric | Description |
+| :--- | :--- |
+| Success rate | Percentage of targets reached |
+| Fall rate | Percentage of episodes ending in a fall |
+| Time to target | Simulated time required to reach the target |
+| Final distance | Distance when an episode finishes |
+| Path length | Total distance travelled by MicroDuck |
+| Path efficiency | Direct distance divided by actual path length |
+| Episode reward | Accumulated task reward |
 
+A high reward alone is not sufficient to demonstrate successful navigation.
 
+The evaluation must also verify the robot's actual physical behavior.
 
+---
 
+**MicroDuck-RL-HRI** — Open Research and Simulation Framework for Human-Robot Interaction.
