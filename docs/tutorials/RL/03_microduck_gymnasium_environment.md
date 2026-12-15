@@ -597,6 +597,72 @@ Check the installed repository revision if any of the imported classes or method
 
 ## 3. Implement the Gymnasium Environment
 
+### 3.1. Define the Initial Task
+
+The first environment will contain:
+
+- MicroDuck.
+- A flat floor
+- A repositionable green target.
+- Virtual environment boundaries.
+- No physical obstacles.
+
+The goal is to move towards the target without falling or leaving the environment.
+
+Obstacle avoidance will be introduced in Tutorial 05.
+
+<p align="center">
+    <img src="../../images/tutorials/rl/03_gymnasium/target_environment.png"
+         alt="MicroDuck and a navigation target in MuJoCo"
+         width="800">
+</p>
+
+### 3.2. Gymnasium Interface
+
+A custom Gymnasium environment must implement the following methods:
+
+| Method | Responsibility |
+| :--- | :--- |
+| `__init__()` | Initialize simulation and spaces |
+| `reset()` | Initialize a new episode |
+| `step()` | Execute one high-level action |
+| `render()` | Visualize the environment |
+| `close()` | Release visualization resources |
+
+The reset method returns:
+
+```python
+observation, info = env.reset()
+```
+The step method returns:
+
+```python
+observation, reward, terminated, truncated, info = env.step(action)
+```
+The distinction between `terminated` and `truncated` is important.
+
+| Event | Terminated | Truncated |
+| :--- | :---: | :---: |
+| Target reached | True | False |
+| Robot falls | True | False |
+| Robot leaves arena | True | False |
+| Maximum episode duration | False | True |
+| Normal movement | False | False |
+
+A numerical simulation failure is treated as an implementation error rather than a normal task outcome.
+
+### 3.3. Observation Space
+
+
+
+
+
+
+
+
+
+
+
 
 
 
