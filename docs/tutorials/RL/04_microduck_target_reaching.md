@@ -1097,6 +1097,722 @@ A policy that learns to remain stationary may avoid falls but will not successfu
 
 ### 4.3. Visualize the Best Model
 
+Reuse the playback script from Ttorial 03:
+
+```bash
+RUN_DIR="$RL_DIR/runs/target_reaching/baseline/seed_42"
+```
+
+```bash
+run_rl python "$RL_DIR/play_policy.py" \
+    --model "$RUN_DIR/best_model.zip" \
+    --motor-policy "$MICRODUCK_POLICY"
+```
+MicroDuck should execute the learned navigation policy inside the MuJoCo viewer.
+
+After each episode, a new target will be generated.
+
+<p align="center">
+    <img src="../../images/tutorials/rl/04_target_reaching/learned_navigation.png"
+         alt="MicroDuck executing a learned target-reaching policy"
+         width="850">
+</p>
+
+<p align="center">
+    <i>Autonomous target reaching using the trained
+    high-level PPO policy.</i>
+</p>
+
+### 4.4. Compare Different Training Checkpoints
+
+List the saved checkpoints:
+
+```bash
+ls -lh "$RUN_DIR/checkpoints"
+```
+Visualize the initially untrained policy:
+
+```bash
+run_rl python "$RL_DIR/play_policy.py" \
+    --model "$RUN_DIR/checkpoints/ppo_0.zip" \
+    --motor-policy "$MICRODUCK_POLICY"
+```
+Visualize an intermediate policy:
+
+```bash
+run_rl python "$RL_DIR/play_policy.py" \
+    --model "$RUN_DIR/checkpoints/ppo_20480.zip" \
+    --motor-policy "$MICRODUCK_POLICY"
+```
+Visualize the final policy:
+
+```bash
+run_rl python "$RL_DIR/play_policy.py" \
+    --model "$RUN_DIR/final_model.zip" \
+    --motor-policy "$MICRODUCK_POLICY"
+```
+Adjust checkpoint paths according to the available files.
+
+Observe whether MicroDuck:
+
+- Rotates towards the target.
+- Moves in the correct direction.
+- Maintains its balance.
+- Avoids unnecessary rotations.
+- Approaches the target efficiently.
+
+---
+
+## 5. Evaluate and Compare Controllers
+
+### 5.1. Experimental Baselines
+
+Three controllers will be compared:
+
+| Controller | Description |
+| :--- | :--- |
+| Random | Samples random velocity commands |
+| Reactive | Uses distance and heading error |
+| PPO | Uses the best learned navigation policy |
+
+The reactive controller was implemented in Tutorial 03.
+
+All controllers must use the same:
+
+- Motor policy.
+- Physical simulation.
+- Initial robot configuration.
+- Target positions.
+- Episode seeds.
+- Velocity limits.
+- Success radius.
+- Termination criteria.
+
+This isolates the effect of the high-level controller.
+
+### 5.2. Create the Evaluation Script
+
+Create:
+
+```text
+reinforcement_learning/python_rl/evaluate_target_reaching.py
+```
+Add:
+
+```python
+from pathlib import Path
+import argparse
+import hashlib
+import json
+
+import matplotlib
+
+matplotlib.use("Agg")
+
+import matplotlib.pyplot as plt
+import numpy as np
+
+from stable_baselines3 import PPO
+
+from environments.microduck_env import MicroDuckEnv
+
+from evaluation.reactive_controller import reactive_action
+
+from evaluation.target_reaching import (
+    make_targets,
+    evaluate_controller,
+    summarize_results,
+    save_csv
+)
+
+
+def file_hash(path):
+
+    return hashlib.sha256(
+        Path(path).read_bytes()
+    ).hexdigest()
+
+
+def plot_results(results, output_dir):
+
+    labels = [
+        row["controller"]
+        for row in results
+    ]
+
+    metrics = [
+        ("success_rate", "Success rate", True),
+        ("fall_rate", "Fall rate", True),
+        (
+            "mean_final_distance",
+            "Final distance (m)",
+            False
+        ),
+        (
+            "mean_episode_time",
+            "Episode duration (s)",
+            False
+        )
+    ]
+
+    fig, axes = plt.subplots(
+        2,
+        2,
+        figsize=(11, 8)
+    )
+
+    colors = [
+        "#64748b",
+        "#2563eb",
+        "#16a34a"
+    ]
+
+    for ax, metric in zip(
+        axes.flat,
+        metrics
+    ):
+
+        key, title, percentage = metric
+
+        values = [
+            row[key] for row in results
+        ]
+
+        if percentage:
+
+            values = [
+                100 * value
+                for value in values
+            ]
+
+        bars = ax.bar(
+            labels,
+            values,
+            color=colors
+        )
+
+        ax.set_title(title)
+
+        ax.grid(
+            axis="y",
+            alpha=0.25
+        )
+
+        if percentage:
+
+            ax.set_ylim(0, 110)
+
+            ax.set_ylabel("%")
+
+        ax.bar_label(
+            bars,
+            fmt="%.2f",
+            padding=3
+        )
+
+    fig.suptitle(
+        "MicroDuck Target-Reaching Evaluation"
+    )
+
+    fig.tight_layout()
+
+    fig.savefig(
+        output_dir / "controller_comparison.png",
+        dpi=200,
+        bbox_inches="tight"
+    )
+
+    plt.close(fig)
+
+
+def main():
+
+    parser = argparse.ArgumentParser()
+
+    parser.add_argument(
+        "--run-dir",
+        type=Path,
+        required=True
+    )
+
+    parser.add_argument(
+        "--model",
+        type=Path,
+        default=None
+    )
+
+    args = parser.parse_args()
+
+    run_dir = args.run_dir.resolve()
+
+    with (run_dir / "config.json").open() as file:
+
+        config = json.load(file)
+
+    model_path = (
+        args.model
+        if args.model is not None
+        else run_dir / "best_model.zip"
+    )
+
+    motor_policy = Path(
+        config["motor_policy"]
+    )
+
+    scene_path = Path(
+        config["scene_path"]
+    )
+
+    # Prevent evaluation with a different motor policy
+    # or modified scene.
+    if file_hash(motor_policy) != config["motor_policy_sha256"]:
+
+        raise RuntimeError(
+            "Motor policy differs from training."
+        )
+
+    if file_hash(scene_path) != config["scene_sha256"]:
+
+        raise RuntimeError(
+            "Scene differs from training."
+        )
+
+    output_dir = run_dir / "test_results"
+
+    output_dir.mkdir(
+        parents=True,
+        exist_ok=True
+    )
+
+    model = PPO.load(
+        str(model_path),
+        device="cpu"
+    )
+
+    env = MicroDuckEnv(
+        scene_path=scene_path,
+        policy_path=motor_policy,
+        render_mode=None,
+        **config["environment"]
+    )
+
+    targets = make_targets("test")
+
+    def random_controller(observation, info):
+
+        return env.action_space.sample()
+
+    def classical_controller(observation, info):
+
+        return reactive_action(info)
+
+    def learned_controller(observation, info):
+
+        action, _ = model.predict(
+            observation,
+            deterministic=True
+        )
+
+        return action
+
+    controllers = {
+        "Random": random_controller,
+        "Reactive": classical_controller,
+        "PPO": learned_controller
+    }
+
+    summaries = []
+
+    all_results = []
+
+    try:
+
+        for name, controller in controllers.items():
+
+            print(f"\nEvaluating {name} controller...")
+
+            results = evaluate_controller(
+                env,
+                controller,
+                targets,
+                controller_name=name
+            )
+
+            summary = {
+                "controller": name,
+                **summarize_results(results)
+            }
+
+            summaries.append(summary)
+
+            all_results.extend(results)
+
+            print(
+                f"Success rate: "
+                f"{100 * summary['success_rate']:.2f}%"
+            )
+
+            print(
+                f"Fall rate: "
+                f"{100 * summary['fall_rate']:.2f}%"
+            )
+
+            print(
+                f"Final distance: "
+                f"{summary['mean_final_distance']:.3f} m"
+            )
+
+        save_csv(
+            output_dir / "episode_results.csv",
+            all_results
+        )
+
+        save_csv(
+            output_dir / "summary.csv",
+            summaries
+        )
+
+        with (
+            output_dir / "evaluation_config.json"
+        ).open("w") as file:
+
+            json.dump(
+                {
+                    "model": str(model_path.resolve()),
+                    "model_sha256": file_hash(model_path),
+                    "targets": targets
+                },
+                file,
+                indent=4
+            )
+
+        plot_results(
+            summaries,
+            output_dir
+        )
+
+        print(
+            f"\nResults saved in: {output_dir}"
+        )
+
+    finally:
+
+        env.close()
+
+
+if __name__ == "__main__":
+
+    main()
+```
+
+### 5.3. Execute the Final Evaluation
+
+Run:
+
+```bash
+run_rl python "$RL_DIR/evaluate_target_reaching.py" \
+    --run-dir "$RUN_DIR"
+```
+Each controller will be evaluated on 24 reserved target positions.
+
+The complete comparison therefore contains 72 episodes.
+
+```text
+24 Random episodes
+24 Reactive episodes
+24 PPO episodes
+--------------------
+72 evaluation episodes
+```
+
+### 5.4. Inspect the Results
+
+```bash
+ls -lh "$RUN_DIR/test_results"
+```
+Expected files:
+
+```text
+episode_results.csv
+summary.csv
+evaluation_config.json
+controller_comparison.png
+```
+Inspect the summary:
+
+```bash
+cat "$RUN_DIR/test_results/summary.csv"
+```
+Open the evaluation figure using the file manager.
+
+<p align="center">
+    <img src="../../images/tutorials/rl/04_target_reaching/controller_comparison.png"
+         alt="Comparison of random reactive and PPO controllers"
+         width="850">
+</p>
+
+<p align="center">
+    <i>Comparison of navigation performance across the
+    three high-level controllers.</i>
+</p>
+
+### 5.5. Evaluation Metrics
+
+| Metric | Description |
+| :--- | :--- |
+| Success rate | Percentage of targets reached |
+| Fall rate | Percentage of episodes ending in a fall |
+| Timeout rate | Percentage of episodes exceeding the time limit |
+| Out-of-bounds rate | Percentage of episodes leaving the arena |
+| Mean final distance | Distance to the target at termination |
+| Mean episode time | Average duration of all episodes |
+| Mean success time | Average duration of successful episodes |
+| Mean path length | Average distance travelled |
+| Mean reward | Average accumulated reward |
+
+The success rate is calculated as:
+
+$$
+SuccessRate =
+\frac{N_{successful}}{N_{episodes}}
+\times 100
+$$
+
+The fall rate is calculated as:
+
+$$
+FallRate =
+\frac{N_{falls}}{N_{episodes}}
+\times 100
+$$
+
+When calculating the mean time to target, use successful episodes only.
+
+Report the success rate alongside this value.
+
+Otherwise, a controller that reaches very few targets may misleadingly appear faster than a more reliable one.
+
+### 5.6. Example Results Table
+
+The following values are illustrative examples, not measured results from MicroDuck.
+
+| Metric | Random | Reactive | PPO |
+| :--- | ---: | ---: | ---: |
+| Success rate (%) | 4.17 | 79.17 | 91.67 |
+| Fall rate (%) | 41.67 | 12.50 | 4.17 |
+| Timeout rate (%) | 54.17 | 8.33 | 4.17 |
+| Mean final distance (m) | 0.85 | 0.21 | 0.10 |
+| Mean success time (s) | 14.20 | 8.10 | 6.90 |
+
+Actual results may be different.
+
+The reactive controller may outperform PPO in this simple task, particularly when exact target coordinates are available.
+
+This is a valid experimental result.
+
+The objective is to evaluate the learned controller, not to assume that reinforcement learning must outperform conventional control.
+
+### 5.7. Evaluate Multiple Training Seeds
+
+If several policies have been trained:
+
+```bash
+for SEED in 42 123 2026; do
+
+    run_rl python "$RL_DIR/evaluate_target_reaching.py" \
+        --run-dir "$RL_DIR/runs/target_reaching/baseline_multiseed/seed_$SEED"
+
+done
+```
+Calculate the mean and standard deviation of PPO performance across the independent training seeds.
+
+For example, from the MicroDuck RL repository:
+
+```bash
+run_rl python - <<'PY'
+import csv
+from pathlib import Path
+import numpy as np
+
+root = Path(
+    "../../reinforcement_learning/python_rl"
+    "/runs/target_reaching/baseline_multiseed"
+)
+
+metrics = [
+    "success_rate",
+    "fall_rate",
+    "mean_final_distance",
+    "mean_reward"
+]
+
+results = []
+
+for path in sorted(
+    root.glob("seed_*/test_results/summary.csv")
+):
+
+    with path.open() as file:
+
+        rows = list(csv.DictReader(file))
+
+    ppo = next(
+        row for row in rows
+        if row["controller"] == "PPO"
+    )
+
+    results.append(ppo)
+
+if len(results) < 2:
+    raise RuntimeError(
+        "At least two independent runs are required."
+    )
+
+for metric in metrics:
+
+    values = np.array([
+        float(row[metric])
+        for row in results
+    ])
+
+    print(
+        f"{metric}: "
+        f"{values.mean():.4f} "
+        f"+/- {values.std(ddof=1):.4f}"
+    )
+PY
+```
+The success and fall rates in the CSV files are represented as fractions between zero and one.
+
+Multiply them by 100 when reporting percentages.
+
+Do not treat the number of test episodes as the number of independent training runs.
+
+---
+
+## 6. Improve the Learned Policy
+
+If the baseline policy does not achieve satisfactory results, investigate the cause before modifying multiple hyperparameters.
+
+### 6.1. Common Learning Problems
+
+| Problem | Possible Cause | Initial Solution |
+| :--- | :--- | :--- |
+| Robot remains stationary | Fall penalty dominates progress | Verify motor policy and reward balance |
+| Robot rotates continuously | Poor heading control | Check observation and action signs |
+| Robot falls frequently | Unstable velocity commands | Reduce command limits and inspect motor policy |
+| Reward increases but success remains low | Misaligned reward | Examine termination reasons |
+| Training is unstable | Excessive policy updates | Reduce learning rate or inspect PPO KL |
+| Training success is high but test success is low | Poor generalization | Increase training variation |
+| Training is slow | CPU simulation bottleneck | Disable rendering and profile inference |
+
+### 6.2. Hyperparameter Experiments
+
+Suggested configurations:
+
+| Experiment | Learning Rate | Rollout Length | Entropy Coefficient |
+| :--- | ---: | ---: | ---: |
+| Baseline | 3e-4 | 512 | 0.01 |
+| A | 1e-4 | 512 | 0.01 |
+| B | 3e-4 | 1024 | 0.01 |
+| C | 3e-4 | 512 | 0.001 |
+| D | 3e-4 | 512 | 0.02 |
+
+Modify the corresponding `ppo_config` entries in `train_target-reaching.py`.
+
+Use a different experiment name for each configuration.
+
+Change one parameter at a time when investigating its individual effect.
+
+Select configurations using validation performance, not test performance.
+
+### 6.3. Reward Ablation
+
+To investigate reward design, modify the reward function in `MicroDuckEnv` or create a separate environment class that exposes configurable reward weights.
+
+For example:
+
+| Experiment | Progress Weight | Success Reward | Fall Penalty |
+| :--- | ---: | ---: | ---: |
+| Baseline | 2.0 | +5.0 | -5.0 |
+| A | 1.0 | +5.0 | -5.0 |
+| B | 4.0 | +5.0 | -5.0 |
+| C | 2.0 | +10.0 | -5.0 |
+| D | 2.0 | +5.0 | -10.0 |
+
+Keep the success criteria and evaluation conditions unchanged.
+
+When comparing different reward functions, accumulated reward is no longer directly comparable across experiments.
+
+Use task-level metrics instead.
+
+> [!NOTE]
+> The current training script records environment parameters but not modifications to the reward code.
+>
+> Record the source-code revision or the exact reward configuration for each ablation experiment.
+
+### 6.4. Curriculum Learning
+
+If MicroDuck struggles to reach targets from arbitrary directions, begin with simpler configurations.
+
+```mermaid
+flowchart TD
+
+    A["<b>Level 1</b><br/>Targets directly in front"]
+
+    B["<b>Level 2</b><br/>Small angular deviations"]
+
+    C["<b>Level 3</b><br/>Targets in both lateral directions"]
+
+    D["<b>Level 4</b><br/>Targets in all directions"]
+
+    E["<b>Level 5</b><br/>Extended target distances"]
+
+    A --> B
+    B --> C
+    C --> D
+    D --> E
+
+    classDef curriculum fill:#1e40af,color:#ffffff,stroke:#60a5fa
+
+    class A,B,C,D,E curriculum
+```
+
+| Level | Distance | Heading Range |
+| :--- | :--- | :--- |
+| 1 | 0.3–0.5 m | ±15° |
+| 2 | 0.4–0.8 m | ±45° |
+| 3 | 0.5–1.0 m | ±90° |
+| 4 | 0.5–1.2 m | ±180° |
+| 5 | 0.5–1.6 m | ±180° |
+
+A future curriculum implementation could increase difficulty when the agent achieves a predefined success rate on its current level.
+
+For example, a threshold of 80% over repeated evaluation batches could be investigated.
+
+Curriculum learning is an optional extensions and is not automatically enabled by the training script in this tutorial.
+
+### 6.5. Suggested Development Targets
+
+| Stage | Suggested Objective |
+| :--- | :--- |
+| Infrastructure validation | Complete training without errors |
+| Initial learning | Outperform random actions |
+| Intermediate learning | Reach targets consistently |
+| Advanced learning | Approach reactive-controller performance |
+| Robustness evaluation | Obtain consistent results across seeds |
+
+The specific success-rate requirements should be defined after evaluating the capabilities of the selected pretrained motor policy.
+
+Do not assume that a more complex controller is necessarily a better controller.
+
+---
+
+**MicroDuck-RL-HRI** — Open Research and Simulation Framework for Human-Robot Interaction.
+
+
+
+
 
 
 
