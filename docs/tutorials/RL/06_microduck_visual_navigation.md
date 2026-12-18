@@ -392,3 +392,1030 @@ The camera mounting position is an initial simulation configuration, not a calib
 
 ### 3.1. Camera Information
 
+The camera will generate two synchronized images:
+
+| Image | Shape | Information |
+| --- | --- | --- |
+| RGB | 120 × 160 × 3 | Colour information |
+| Depth | 120 × 160 | Camera-axis depth in metres |
+
+The RGB image will be used to identify targets and obstacles.
+
+The depth image will provide approximate information about their distance from the camera.
+
+### 3.2. Visual Target Detection
+
+The green target will be detected through colour segmentation.
+
+From its detected pixels, we can estimate:
+
+- Whether the target is visible.
+- Its horizontal image position.
+- Its vertical image position.
+- Its median depth.
+
+The horizontal image position is particularly useful for determining whether MicroDuck should turn left or right.
+
+### 3.3. Visual Obstacle Detection
+
+The magenta obstacles will also be detected through colour segmentation.
+
+The image will be divided into three horizontal regions:
+
+```text
++----------------+----------------+----------------+
+|                |                |                |
+|      LEFT      |     CENTRE     |     RIGHT      |
+|                |                |                |
++----------------+----------------+----------------+
+```
+For each region, the perception system estimates:
+
+- Whether an obstacle is visible.
+- The approximate depth of the nearest visible obstacle.
+
+Instead of using MuJoCo geometry IDs or exact object positions, detection is performed using the rendered RGB-D images.
+
+### 3.4. Implement the Perception Module
+
+Create:
+
+```bash
+mkdir -p "$RL_DIR/perception"
+
+touch "$RL_DIR/perception/__init__.py"
+
+touch "$RL_DIR/perception/rgbd_perception.py"
+```
+Add:
+
+```python
+import mujoco
+import numpy as np
+
+
+class RGBDPerception:
+
+    WIDTH = 160
+    HEIGHT = 120
+
+    MAX_DEPTH = 3.0
+
+    def __init__(
+        self,
+        model,
+        data,
+        camera="hri_nav_camera",
+    ):
+
+        self.data = data
+        self.camera = camera
+
+        self.renderer = mujoco.Renderer(
+            model,
+            height=self.HEIGHT,
+            width=self.WIDTH,
+        )
+
+        self.last_rgb = None
+        self.last_depth = None
+
+        self.target_mask = None
+        self.obstacle_mask = None
+
+    def capture(self):
+
+        # RGB rendering.
+
+        self.renderer.disable_depth_rendering()
+
+        self.renderer.update_scene(
+            self.data,
+            camera=self.camera,
+        )
+
+        rgb = self.renderer.render().copy()
+
+        # Depth rendering from the same
+        # simulation state.
+
+        self.renderer.enable_depth_rendering()
+
+        depth = self.renderer.render().copy()
+
+        self.renderer.disable_depth_rendering()
+
+        self.last_rgb = rgb
+        self.last_depth = depth
+
+        return rgb, depth
+
+    def detect_objects(self, rgb):
+
+        image = rgb.astype(np.float32) / 255.0
+
+        red = image[:, :, 0]
+        green = image[:, :, 1]
+        blue = image[:, :, 2]
+
+        # Green target detection.
+
+        target_mask = (
+            (green > red + 0.15)
+            & (green > blue + 0.15)
+            & (green > 0.20)
+        )
+
+        # Magenta obstacle detection.
+
+        obstacle_mask = (
+            (red > green + 0.15)
+            & (blue > green + 0.15)
+            & (red > 0.20)
+            & (blue > 0.20)
+        )
+
+        self.target_mask = target_mask
+        self.obstacle_mask = obstacle_mask
+
+        return target_mask, obstacle_mask
+
+    def normalize_depth(self, depth):
+
+        return float(
+            np.clip(
+                depth / self.MAX_DEPTH,
+                0.0,
+                1.0,
+            )
+        )
+
+    def target_features(self, mask, depth):
+
+        valid = (
+            mask
+            & np.isfinite(depth)
+            & (depth > 0)
+        )
+
+        y, x = np.where(valid)
+
+        if len(x) < 3:
+
+            # Target not visible.
+
+            return [
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+            ]
+
+        centre_x = np.mean(x)
+        centre_y = np.mean(y)
+
+        x_normalized = (
+            2.0 * centre_x / (self.WIDTH - 1)
+            - 1.0
+        )
+
+        y_normalized = (
+            2.0 * centre_y / (self.HEIGHT - 1)
+            - 1.0
+        )
+
+        target_depth = np.median(
+            depth[valid]
+        )
+
+        return [
+            1.0,
+            x_normalized,
+            y_normalized,
+
+            self.normalize_depth(
+                target_depth
+            ),
+        ]
+
+    def obstacle_features(self, mask, depth):
+
+        features = []
+
+        sectors = np.array_split(
+            np.arange(self.WIDTH),
+            3,
+        )
+
+        for sector in sectors:
+
+            local_mask = mask[:, sector]
+            local_depth = depth[:, sector]
+
+            valid = (
+                local_mask
+                & np.isfinite(local_depth)
+                & (local_depth > 0)
+            )
+
+            if np.count_nonzero(valid) < 3:
+
+                features.extend([
+                    0.0,
+                    1.0,
+                ])
+
+            else:
+
+                # Use a low percentile instead
+                # of the absolute minimum to
+                # reduce sensitivity to noise.
+
+                distance = np.percentile(
+                    local_depth[valid],
+                    10,
+                )
+
+                features.extend([
+                    1.0,
+
+                    self.normalize_depth(
+                        distance
+                    ),
+                ])
+
+        return features
+
+    def observe(self):
+
+        rgb, depth = self.capture()
+
+        target_mask, obstacle_mask = (
+            self.detect_objects(rgb)
+        )
+
+        target = self.target_features(
+            target_mask,
+            depth,
+        )
+
+        obstacles = self.obstacle_features(
+            obstacle_mask,
+            depth,
+        )
+
+        return np.asarray(
+            target + obstacles,
+            dtype=np.float32,
+        )
+
+    def close(self):
+
+        self.renderer.close()
+```
+This module provides a 10-dimensional visual observation vector.
+
+Note that an obstacle that is not detected in the camera image is not necessarily absent from the environment. It may be outside the camera's field of view or occluded.
+
+---
+
+## 4. Create the Visual Navigation Environment
+
+### 4.1. Observation Space
+
+The new navigation policy will receive visual features and its previous action.
+
+| Observation | Dimensions |
+| --- | ---: |
+| Target visibility | 1 |
+| Target horizontal position | 1 |
+| Target vertical position | 1 |
+| Target depth | 1 |
+| Left obstacle visibility and depth | 2 |
+| Centre obstacle visibility and depth | 2 |
+| Right obstacle visibility and depth | 2 |
+| Previous navigation action | 2 |
+| **Total** | **12** |
+
+The previous action provides limited temporal context to the policy.
+
+The original 20-dimensional observation vector from Tutorial 05 will not be provided to the visual policy.
+
+### 4.2. Reward and Termination
+
+We will retain the same reward function as Tutorial 05.
+
+| Event | Reward |
+| --- | --- |
+| Moving closer to the target | +2 × distance reduction |
+| Execution step | -0.01 |
+| Reaching the target | +5 |
+| Falling | -5 |
+| Leaving the arena | -5 |
+| Obstacle collision | -5 |
+
+MuJoCo still rpovides ground-truth information for calculatin rewards, detecting collisions and evaluating task completion.
+
+However, this information is not included in the visual policy's observations.
+
+This distinction is important:
+
+- **Training environment:** Can access the full simulation state.
+- **Navigation policy:** Receives visual features and its previous action.
+
+### 4.3. Implement the Environment
+
+Create:
+
+```bash
+touch "$RL_DIR/environments/microduck_visual_env.py"
+```
+Add:
+
+```python
+import gymnasium as gym
+
+from gymnasium import spaces
+
+import numpy as np
+
+from perception.rgbd_perception import (
+    RGBDPerception,
+)
+
+
+class MicroDuckVisualEnv(gym.Wrapper):
+
+    def __init__(self, env):
+
+        super().__init__(env)
+
+        self.base_env = env.unwrapped
+
+        self.perception = RGBDPerception(
+            model=self.base_env.model,
+            data=self.base_env.data,
+        )
+
+        self.previous_action = np.zeros(
+            2,
+            dtype=np.float32,
+        )
+
+        self.observation_space = spaces.Box(
+            low=np.array([
+                0, -1, -1, 0,
+                0, 0,
+                0, 0,
+                0, 0,
+                -1, -1,
+            ], dtype=np.float32),
+
+            high=np.ones(
+                12,
+                dtype=np.float32,
+            ),
+
+            dtype=np.float32,
+        )
+
+    def _get_visual_observation(self):
+
+        visual_features = (
+            self.perception.observe()
+        )
+
+        return np.concatenate([
+            visual_features,
+            self.previous_action,
+        ]).astype(np.float32)
+
+    def reset(self, *, seed=None, options=None):
+
+        self.previous_action.fill(0.0)
+
+        _, info = self.env.reset(
+            seed=seed,
+            options=options,
+        )
+
+        observation = (
+            self._get_visual_observation()
+        )
+
+        info = dict(info)
+
+        info["target_visible"] = bool(
+            observation[0]
+        )
+
+        return observation, info
+
+    def step(self, action):
+
+        action = np.clip(
+            np.asarray(
+                action,
+                dtype=np.float32,
+            ),
+            -1.0,
+            1.0,
+        )
+
+        (
+            _,
+            reward,
+            terminated,
+            truncated,
+            info,
+        ) = self.env.step(action)
+
+        self.previous_action = action.copy()
+
+        observation = (
+            self._get_visual_observation()
+        )
+
+        info = dict(info)
+
+        info["target_visible"] = bool(
+            observation[0]
+        )
+
+        return (
+            observation,
+            reward,
+            terminated,
+            truncated,
+            info,
+        )
+
+    def close(self):
+
+        try:
+
+            self.perception.close()
+
+        finally:
+
+            self.env.close()
+```
+The environment architecture is now:
+
+```mermaid
+flowchart TD
+
+    A["MicroDuckEnv"] --> B["MicroDuckObstacleEnv"]
+
+    B --> C["MicroDuckVisualEnv"]
+
+    D["RGB-D Perception"] --> C
+
+    C --> E["12-dimensional Observation"]
+
+    E --> F["PPO Navigation Policy"]
+```
+The previous environment implementations are reused rather than duplicated.
+
+### 4.4. Adapt the Shared Evaluation Functions
+
+Open the following file from Tutorial 05:
+
+```text
+reinforcement_learning/python_rl/evaluation/obstacle_avoidance.py
+```
+Inside the `run_episode()` function, replace the observation selection block with:
+
+```python
+if expected_shape == observation.shape:
+
+    model_observation = observation
+
+elif (
+    expected_shape == (11,)
+    and observation.shape == (20,)
+):
+
+    model_observation = observation[:11]
+
+else:
+
+    raise ValueError(
+        f"Unsupported observation shape: "
+        f"{observation.shape}"
+    )
+```
+This allows the same evaluation functions to support:
+
+- The original 11-dimensional navigation policy.
+- The 20-dimensional obstacle avoidance policy.
+- The 12-dimensional visual navigation policy.
+
+The visual policy must be evaluated using `MicroDuckVisualEnv`.
+
+---
+
+## 5. Train the Visual Navigation Policy
+
+### 5.1. Training Script
+
+Create:
+
+```bash
+touch "$RL_DIR/train_visual_navigation.py"
+```
+Add:
+
+```python
+import argparse
+import json
+
+from pathlib import Path
+
+import matplotlib.pyplot as plt
+
+from stable_baselines3 import PPO
+
+from stable_baselines3.common.env_checker import (
+    check_env,
+)
+
+from stable_baselines3.common.monitor import Monitor
+
+from train_obstacle_avoidance import (
+    create_env as create_obstacle_env,
+    ValidationCallback,
+    sha256,
+)
+
+from environments.microduck_visual_env import (
+    MicroDuckVisualEnv,
+)
+
+from evaluation.obstacle_avoidance import (
+    make_targets,
+)
+
+
+ROOT = Path(__file__).resolve().parent
+
+
+def create_env(
+    scene,
+    motor_policy,
+    render_mode=None,
+):
+
+    obstacle_env = create_obstacle_env(
+        scene,
+        motor_policy,
+        render_mode=render_mode,
+    )
+
+    return MicroDuckVisualEnv(
+        obstacle_env
+    )
+
+
+def save_camera_preview(env, output):
+
+    perception = env.perception
+
+    output = Path(output)
+
+    output.parent.mkdir(
+        parents=True,
+        exist_ok=True,
+    )
+
+    fig, axes = plt.subplots(
+        2,
+        2,
+        figsize=(10, 7),
+    )
+
+    axes[0, 0].imshow(
+        perception.last_rgb
+    )
+
+    axes[0, 0].set_title("RGB Camera")
+
+    depth_image = axes[0, 1].imshow(
+        perception.last_depth,
+        cmap="viridis_r",
+        vmin=0,
+        vmax=perception.MAX_DEPTH,
+    )
+
+    axes[0, 1].set_title("Depth Camera")
+
+    fig.colorbar(
+        depth_image,
+        ax=axes[0, 1],
+        label="Depth (m)",
+    )
+
+    axes[1, 0].imshow(
+        perception.target_mask,
+        cmap="gray",
+    )
+
+    axes[1, 0].set_title("Target Detection")
+
+    axes[1, 1].imshow(
+        perception.obstacle_mask,
+        cmap="gray",
+    )
+
+    axes[1, 1].set_title("Obstacle Detection")
+
+    for ax in axes.flatten():
+
+        ax.axis("off")
+
+    fig.tight_layout()
+
+    fig.savefig(
+        output,
+        dpi=200,
+    )
+
+    plt.close(fig)
+
+    print("Camera preview saved:", output)
+
+
+def main():
+
+    parser = argparse.ArgumentParser()
+
+    parser.add_argument(
+        "--scene",
+        required=True,
+    )
+
+    parser.add_argument(
+        "--motor-policy",
+        required=True,
+    )
+
+    parser.add_argument(
+        "--timesteps",
+        type=int,
+        default=204800,
+    )
+
+    parser.add_argument(
+        "--seed",
+        type=int,
+        default=0,
+    )
+
+    parser.add_argument(
+        "--run-name",
+        default="ppo",
+    )
+
+    parser.add_argument(
+        "--check-only",
+        action="store_true",
+    )
+
+    parser.add_argument(
+        "--preview-camera",
+        action="store_true",
+    )
+
+    parser.add_argument(
+        "--target-x",
+        type=float,
+        default=0.8,
+    )
+
+    parser.add_argument(
+        "--target-y",
+        type=float,
+        default=0.45,
+    )
+
+    args = parser.parse_args()
+
+    train_env = create_env(
+        args.scene,
+        args.motor_policy,
+    )
+
+    eval_env = None
+
+    try:
+
+        if args.preview_camera:
+
+            observation, _ = train_env.reset(
+                seed=args.seed,
+
+                options={
+                    "target_xy": [
+                        args.target_x,
+                        args.target_y,
+                    ],
+                },
+            )
+
+            print(
+                "Visual observation:",
+                observation,
+            )
+
+            save_camera_preview(
+                train_env,
+
+                ROOT / "results"
+                / "visual_navigation"
+                / "camera_preview.png",
+            )
+
+            return
+
+        train_targets = make_targets(
+            train_env.env,
+            seed=100,
+            n_targets=96,
+        )
+
+        train_env.env.targets = train_targets
+
+        if args.check_only:
+
+            check_env(
+                train_env,
+                warn=True,
+            )
+
+            observation, _ = train_env.reset(
+                seed=0
+            )
+
+            print(
+                "Observation shape:",
+                observation.shape,
+            )
+
+            print(
+                "Action space:",
+                train_env.action_space,
+            )
+
+            print(
+                "Environment validation completed."
+            )
+
+            return
+
+        eval_env = create_env(
+            args.scene,
+            args.motor_policy,
+        )
+
+        validation_targets = make_targets(
+            eval_env.env,
+            seed=200,
+            n_targets=24,
+        )
+
+        run_dir = (
+            ROOT
+            / "runs"
+            / "visual_navigation"
+            / args.run_name
+            / f"seed_{args.seed}"
+        )
+
+        run_dir.mkdir(
+            parents=True,
+            exist_ok=False,
+        )
+
+        config = vars(args).copy()
+
+        config["scene_sha256"] = sha256(
+            args.scene
+        )
+
+        config["motor_policy_sha256"] = sha256(
+            args.motor_policy
+        )
+
+        config["train_target_seed"] = 100
+        config["validation_target_seed"] = 200
+        config["test_target_seed"] = 300
+
+        config["observation_dimensions"] = 12
+
+        with (run_dir / "config.json").open("w") as file:
+
+            json.dump(
+                config,
+                file,
+                indent=4,
+            )
+
+        model = PPO(
+            policy="MlpPolicy",
+            env=Monitor(train_env),
+
+            learning_rate=3e-4,
+            n_steps=512,
+            batch_size=64,
+            n_epochs=10,
+
+            gamma=0.99,
+            gae_lambda=0.95,
+            ent_coef=0.01,
+
+            policy_kwargs={
+                "net_arch": [64, 64],
+            },
+
+            tensorboard_log=str(
+                run_dir / "tensorboard"
+            ),
+
+            device="cpu",
+            seed=args.seed,
+            verbose=1,
+        )
+
+        callback = ValidationCallback(
+            eval_env,
+            validation_targets,
+            run_dir,
+        )
+
+        model.learn(
+            total_timesteps=args.timesteps,
+            callback=callback,
+        )
+
+        model.save(
+            run_dir / "final_model"
+        )
+
+    finally:
+
+        train_env.close()
+
+        if eval_env is not None:
+
+            eval_env.close()
+
+
+if __name__ == "__main__":
+
+    main()
+```
+
+### 5.2. Preview the Camera
+
+Before training, inspect the information provided by the camera.
+
+```bash
+run_rl --project "$MICRODUCK_RL" \
+    python "$RL_DIR/train_visual_navigation.py" \
+    --scene "$VISUAL_SCENE" \
+    --motor-policy "$MICRODUCK_POLICY" \
+    --preview-camera
+```
+The following image will be generated:
+
+```text
+reinforcement_learning/python_rl/results/
+└── visual_navigation/
+    └── camera_preview.png
+```
+Inspect the four panels:
+
+- RGB camera image.
+- Depth camera image.
+- Target segmentation mask.
+- Obstacle segmentation mask.
+
+Try a different target position:
+
+```bash
+run_rl --project "$MICRODUCK_RL" \
+    python "$RL_DIR/train_visual_navigation.py" \
+    --scene "$VISUAL_SCENE" \
+    --motor-policy "$MICRODUCK_POLICY" \
+    --preview-camera \
+    --target-x 0.9 \
+    --target-y -0.3
+```
+Do not continue until the camera and segmentation masks work correctly.
+
+If the masks fail, inspect the rendered colours and adjust the segmentation thresholds in `rgbd_perception.py`.
+
+### 5.3. Validate the Gymnasium Environment
+
+```bash
+run_rl --project "$MICRODUCK_RL" \
+    python "$RL_DIR/train_visual_navigation.py" \
+    --scene "$VISUAL_SCENE" \
+    --motor-policy "$MICRODUCK_POLICY" \
+    --check-only
+```
+Expected output:
+
+```text
+Observation shape: (12,)
+Action space: Box(-1.0, 1.0, (2,), float32)
+Environment validation completed.
+```
+
+### 5.4. Run a Short Training Experiment
+
+```bash
+run_rl --project "$MICRODUCK_RL" \
+    python "$RL_DIR/train_visual_navigation.py" \
+    --scene "$VISUAL_SCENE" \
+    --motor-policy "$MICRODUCK_POLICY" \
+    --timesteps 1024 \
+    --run-name smoke_test
+```
+This test verifies that:
+
+- RGB-D images can be rendered during training.
+- Visual observations are generated correctly.
+- PPO can interact with the environment.
+- Evaluation and checkpoint saving work.
+
+### 5.5. Train the Visual Navigation Policy
+
+```bash
+run_rl --project "$MICRODUCK_RL" \
+    python "$RL_DIR/train_visual_navigation.py" \
+    --scene "$VISUAL_SCENE" \
+    --motor-policy "$MICRODUCK_POLICY" \
+    --timesteps 204800 \
+    --seed 0 \
+    --run-name ppo
+```
+
+| Parameter | Value |
+| --- | --- |
+| Algorithm | PPO |
+| Policy | MlpPolicy |
+| Observation dimensions | 12 |
+| Action dimensions | 2 |
+| Learning rate | 0.0003 |
+| Rollout length | 512 |
+| Batch size | 64 |
+| Network architecture | [64, 64] |
+| Training targets | 96 |
+| Validation targets | 24 |
+| Test targets | 32 |
+| Initial training budget | 204,800 timesteps |
+
+Unlike an end-to-end CNN-based policy, this implementation receives processed visual features instead of complete images.
+
+Rendering RGB and depth images at each navigation step may make training slower than in Tutorial 05.
+
+### 5.6. Monitor Training
+
+Open another terminal:
+
+```bash
+cd ~/RL_HRI
+```
+
+```bash
+uv run --with tensorboard tensorboard \
+    --logdir reinforcement_learning/python_rl/runs/visual_navigation \
+    --host 127.0.0.1 \
+    --port 6006
+```
+Open:
+
+```text
+http://localhost:6006
+```
+Monitor:
+
+| Metric | Desired Evolution |
+| --- | --- |
+| Mean episode reward | Increase |
+| Success rate | Increase |
+| Blocked-path success rate | Increase |
+| Collision rate | Decrease |
+| Fall rate | Decrease |
+| Mean final distance | Decrease |
+
+The visual navigation task is more difficult than the previous obstacle avoidance task.
+
+The target may be outside the camera's field of view or temporarily occluded by an obstacle. A feedforward policy with limited temporal information may therefore require additional training or architectural improvements.
+
+---
+
+## 6. Visualize and Evaluate the Learned Policy
+
+
