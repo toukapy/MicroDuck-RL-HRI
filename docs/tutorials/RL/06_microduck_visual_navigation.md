@@ -1911,4 +1911,31 @@ The current colour-based approach is intentionally simple and may not generalize
 
 ### Experiment 6 - Object Detection with YOLO
 
+Replace the colour-based perception module with an object detector.
 
+```mermaid
+flowchart TD
+
+    A["MicroDuck RGB Camera"] --> B["YOLO Object Detection"]
+
+    B --> C["Object Bounding Boxes"]
+
+    D["Depth Camera"] --> E["Object Depth Estimation"]
+
+    C --> E
+
+    E --> F["Target and Obstacle Observations"]
+
+    F --> G["PPO Navigation Policy"]
+
+    G --> H["MicroDuck Motor Policy"]
+```
+YOLO could enable MicroDuck to identify different types of objects instead of searching for a single coloured marker.
+
+This would form the basis of more advanced Human-Robot Interaction tasks, such as approaching an object selected by a person.
+
+Object detection alone does not provide grasping or manipulation capabilities.
+
+---
+
+**MicroDuck-RL-HRI** Open Research and Simulation Framework for Human-Robot Interaction.
