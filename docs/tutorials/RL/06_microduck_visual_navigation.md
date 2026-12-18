@@ -1856,3 +1856,59 @@ Changing the number of regions also changes the observation space, so the policy
 
 ### Experiment 3 - Partial Observability.
 
+Investigate situations in which:
+
+- The target is outside the camera's field of view.
+- An obstacle occludes the target.
+- MicroDuck temporarily loses visual contact with the target.
+
+Possible improvements include:
+
+- Stacking observations from several consecutive frames.
+- Introducing a target-search behavior.
+- Training a recurrent PPO policy.
+
+A more advanced experiment could use `RecurrentPPO` from SB3-Contrib.
+
+### Experiment 4 - End-to-end Visual Reinforcement Learning
+
+Instead of manually extracting observations, train a neural network directly from camera images.
+
+```mermaid
+flowchart TD
+
+    A["RGB-D Images"] --> B["CNN Feature Extractor"]
+
+    B --> C["PPO Actor and Critic"]
+
+    C --> D["Velocity Commands"]
+
+    D --> E["MicroDuck Motor Policy"]
+```
+Possible approaches include:
+
+| Model | Input |
+| --- | --- |
+| MlpPolicy | Handcrafted visual features |
+| CnnPolicy | RGB or encoded RGB-D images |
+| MultiInputPolicy | Images and additional robot observations |
+| RecurrentPPO | Temporal observations |
+
+This experiment requires modifying the observation space and policy architecture.
+
+### Experiment 5 - Environmental Randomization
+
+Introduce changes in:
+
+- Object colours.
+- Lighting conditions.
+- Obstacle positions.
+- Camera noise.
+- Camera orientation.
+- Target appearance.
+
+The current colour-based approach is intentionally simple and may not generalize to objects with unfamiliar colours.
+
+### Experiment 6 - Object Detection with YOLO
+
+
