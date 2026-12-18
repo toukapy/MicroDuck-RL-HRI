@@ -1418,4 +1418,441 @@ The target may be outside the camera's field of view or temporarily occluded by 
 
 ## 6. Visualize and Evaluate the Learned Policy
 
+### 6.1. Evaluation protocol
+
+Compare navigation with different sources of information:
+
+| Controller | Policy Input |
+| --- | --- |
+| Target Reaching PPO | Ground-truth target information |
+| Obstacle Avoidance PPO | Ground-truth target and obstacle information |
+| Visual Navigation PPO | Camera-derived information |
+
+All controllers will use the same visual MuJoCo scene, test targets, episode limits and locomotion policy.
+
+The two previous policies provide useful references for understanding how perception limitations affect navigation.
+
+### 6.2. Create the Evaluation Script
+
+Create:
+
+```bash
+touch "$RL_DIR/evaluate_visual_navigation.py"
+```
+Add:
+
+```python
+import argparse
+import json
+
+from pathlib import Path
+
+import matplotlib.pyplot as plt
+
+from stable_baselines3 import PPO
+
+from train_visual_navigation import (
+    create_env,
+    save_camera_preview,
+)
+
+from train_obstacle_avoidance import (
+    create_env as create_obstacle_env,
+)
+
+from evaluation.obstacle_avoidance import (
+    make_targets,
+    run_episode,
+    evaluate_controller,
+    summarize_results,
+    save_csv,
+)
+
+
+def main():
+
+    parser = argparse.ArgumentParser()
+
+    parser.add_argument(
+        "--scene",
+        required=True,
+    )
+
+    parser.add_argument(
+        "--motor-policy",
+        required=True,
+    )
+
+    parser.add_argument(
+        "--model",
+        required=True,
+    )
+
+    parser.add_argument(
+        "--obstacle-policy",
+        default=None,
+    )
+
+    parser.add_argument(
+        "--target-policy",
+        default=None,
+    )
+
+    parser.add_argument(
+        "--run-dir",
+        default="results/visual_navigation",
+    )
+
+    parser.add_argument(
+        "--render",
+        action="store_true",
+    )
+
+    parser.add_argument(
+        "--scenario",
+        type=int,
+        default=0,
+    )
+
+    args = parser.parse_args()
+
+    visual_env = create_env(
+        args.scene,
+
+        args.motor_policy,
+
+        render_mode=(
+            "human" if args.render else None
+        ),
+    )
+
+    obstacle_env = None
+
+    try:
+
+        targets = make_targets(
+            visual_env.env,
+            seed=300,
+            n_targets=32,
+        )
+
+        visual_model = PPO.load(
+            args.model,
+            device="cpu",
+        )
+
+        output_dir = Path(args.run_dir)
+
+        output_dir.mkdir(
+            parents=True,
+            exist_ok=True,
+        )
+
+        if args.render:
+
+            blocked_indices = [
+                i
+                for i, (_, blocked)
+                in enumerate(targets)
+                if blocked
+            ]
+
+            index = blocked_indices[
+                args.scenario
+            ]
+
+            target, blocked = targets[index]
+
+            result = run_episode(
+                env=visual_env,
+                model=visual_model,
+                target=target,
+                blocked=blocked,
+                seed=1000 + index,
+                render=True,
+            )
+
+            print(result)
+
+            save_camera_preview(
+                visual_env,
+
+                output_dir
+                / "final_camera_frame.png",
+            )
+
+            return
+
+        controllers = [
+            (
+                "Visual Navigation PPO",
+                visual_env,
+                visual_model,
+            ),
+        ]
+
+        if args.obstacle_policy or args.target_policy:
+
+            obstacle_env = create_obstacle_env(
+                args.scene,
+                args.motor_policy,
+            )
+
+        if args.obstacle_policy:
+
+            controllers.append((
+                "Obstacle Avoidance PPO",
+
+                obstacle_env,
+
+                PPO.load(
+                    args.obstacle_policy,
+                    device="cpu",
+                ),
+            ))
+
+        if args.target_policy:
+
+            controllers.append((
+                "Target Reaching PPO",
+
+                obstacle_env,
+
+                PPO.load(
+                    args.target_policy,
+                    device="cpu",
+                ),
+            ))
+
+        summaries = {}
+
+        for name, env, model in controllers:
+
+            results = evaluate_controller(
+                env,
+                model,
+                targets,
+                name,
+            )
+
+            summaries[name] = (
+                summarize_results(results)
+            )
+
+            filename = (
+                name.lower().replace(" ", "_")
+                + ".csv"
+            )
+
+            save_csv(
+                results,
+                output_dir / filename,
+            )
+
+        with (output_dir / "summary.json").open("w") as file:
+
+            json.dump(
+                summaries,
+                file,
+                indent=4,
+            )
+
+        print(
+            json.dumps(
+                summaries,
+                indent=4,
+            )
+        )
+
+        metrics = [
+            ("success_rate", "Success Rate"),
+
+            ("collision_rate", "Collision Rate"),
+
+            (
+                "blocked_success_rate",
+                "Blocked-path Success",
+            ),
+        ]
+
+        fig, axes = plt.subplots(
+            1,
+            3,
+            figsize=(13, 5),
+        )
+
+        names = list(summaries.keys())
+
+        for ax, (metric, title) in zip(
+            axes,
+            metrics,
+        ):
+
+            values = [
+                summaries[name][metric] * 100
+                for name in names
+            ]
+
+            ax.bar(names, values)
+
+            ax.set_title(title)
+
+            ax.set_ylabel("Percentage (%)")
+
+            ax.set_ylim(0, 100)
+
+            ax.tick_params(
+                axis="x",
+                labelrotation=25,
+            )
+
+        fig.tight_layout()
+
+        fig.savefig(
+            output_dir
+            / "visual_navigation_comparison.png",
+
+            dpi=200,
+        )
+
+        plt.close(fig)
+
+    finally:
+
+        visual_env.close()
+
+        if obstacle_env is not None:
+
+            obstacle_env.close()
+
+
+if __name__ == "__main__":
+
+    main()
+```
+
+### 6.3. Locate the Trained Policies
+
+Define the new visual navigation policy:
+
+```bash
+export VISUAL_POLICY="$RL_DIR/runs/visual_navigation/ppo/seed_0/best_model.zip"
+```
+Locate the previous policies:
+
+```bash
+find "$RL_DIR/runs" -name "best_model.zip"
+```
+For example:
+
+```bash
+export OBSTACLE_POLICY="$RL_DIR/runs/obstacle_avoidance/ppo/seed_0/best_model.zip"
+```
+
+```bash
+export TARGET_POLICY="$RL_DIR/runs/target_reaching/ppo/seed_0/best_model.zip"
+```
+Adjust these paths according to the names of your previous experiments.
+
+### 6.4. Visualize MicroDuck
+
+```bash
+run_rl --project "$MICRODUCK_RL" \
+    python "$RL_DIR/evaluate_visual_navigation.py" \
+    --scene "$VISUAL_SCENE" \
+    --motor-policy "$MICRODUCK_POLICY" \
+    --model "$VISUAL_POLICY" \
+    --render
+```
+MicroDuck will attempt to locate the green target while avoiding the magenta obstacles.
+
+Try another scenario:
+
+```bash
+run_rl --project "$MICRODUCK_RL" \
+    python "$RL_DIR/evaluate_visual_navigation.py" \
+    --scene "$VISUAL_SCENE" \
+    --motor-policy "$MICRODUCK_POLICY" \
+    --model "$VISUAL_POLICY" \
+    --render \
+    --scenario 3
+```
+
+### 6.5. Run the Experimental Comparison
+
+```bash
+run_rl --project "$MICRODUCK_RL" \
+    python "$RL_DIR/evaluate_visual_navigation.py" \
+    --scene "$VISUAL_SCENE" \
+    --motor-policy "$MICRODUCK_POLICY" \
+    --model "$VISUAL_POLICY" \
+    --obstacle-policy "$OBSTACLE_POLICY" \
+    --target-policy "$TARGET_POLICY" \
+    --run-dir "$RL_DIR/results/visual_navigation"
+```
+The script generates:
+
+```text
+results/
+└── visual_navigation/
+    ├── camera_preview.png
+    ├── visual_navigation_ppo.csv
+    ├── obstacle_avoidance_ppo.csv
+    ├── target_reaching_ppo.csv
+    ├── summary.json
+    └── visual_navigation_comparison.png
+```
+
+### 6.6. Analyze the Results
+
+Complete the following table:
+
+| Metric | Target Reaching PPO | Obstacle Avoidance PPO | Visual Navigation PPO |
+| --- | --- | --- | --- |
+| Success rate (%) | TBD | TBD | TBD |
+| Collision rate (%) | TBD | TBD | TBD |
+| Fall rate (%) | TBD | TBD | TBD |
+| Blocked-path success (%) | TBD | TBD | TBD |
+| Mean final distance (m) | TBD | TBD | TBD |
+| Successful path length (m) | TBD | TBD | TBD |
+
+The main research question is:
+
+> Can MicroDuck learn to navigate using visually observed targets and obstacles instead of privileged simulation information?
+
+The visual navigation policy is not necessarily expected to outperform the obstacle avoidance policy from Tutorial 05, because the latter has access to more complete information.
+
+Instead, the objective is to determine whether useful navigation behavior can be learned from camera measurements.
+
+---
+
+## 7. Further Experiments
+
+### Experiment 1 - Camera Configuration
+
+Evaluate how camera placement affects navigation performance.
+
+| Configuration | Parameter |
+| --- | --- |
+| A | Downward pitch: 10° |
+| B | Downward pitch: 20° |
+| C | Downward pitch: 30° |
+
+Modify the visual scene using `build_visual_Scene.py`.
+
+Rebuild and preview each configuration before training.
+
+### Experiment 2 - Obstacle Perception
+
+Compare different numbers of image regions:
+
+- Three regions: left, centre and right.
+- Five regions.
+- Seven regions.
+
+Determine whether finer spatial information improves obstacle avoidance.
+
+Changing the number of regions also changes the observation space, so the policy must be retrained.
+
+### Experiment 3 - Partial Observability.
 
