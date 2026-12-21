@@ -1509,4 +1509,804 @@ Stage transitions may occurs earlier than the fixed schedule if the validation c
 
 The reward configuration is selected from Tutorial 08.
 
+You may also use the `safety` or `smooth` reward profiles, but the selected profile must remain identical across all curriculum strategies.
+
+### 5.8. Monitor Training
+
+Launch TensorBoard:
+
+```bash
+uv run --with tensorboard tensorboard \
+    --logdir "$RL_DIR/runs/curriculum" \
+    --host 127.0.0.1 \
+    --port 6006
+```
+Open:
+
+```text
+http://localhost:6006
+```
+Monitor:
+
+| Metric | Description |
+| --- | --- |
+| curriculum/stage | Current difficulty stage |
+| curriculum/available_targets | Number of available training scenarios |
+| curriculum_validation/success_rate | Success rate on the current stage |
+| curriculum_validation/collision_rate | Collision rate on the current stage |
+| validation/success_rate | Success rate on the complete validation task |
+| validation/blocked_success_rate | Success rate on obstructed scenarios |
+| validation/collision_rate | Collision rate on the complete validation task |
+
+The current-stage success rate may decrease when the curriculum advances.
+
+This does not necessarily mean that the policy has become worse, because the task distribution has become more challenging.
+
+---
+
+## 6. Evaluation and Experimental Comparison
+
+### 6.1. Experimental Protocol
+
+All curriculum strategies must be evaluated using:
+
+- Identical test targets.
+- Identical initial conditions.
+- The same pretrained motor policy.
+- The same navigation skills.
+- The same observation space.
+- The same reward configuration.
+- The same training interaction budget.
+
+The independent test targets must not be used to decide when the curriculum advances.
+
+### 6.2. Create the Evaluation Script
+
+Create:
+
+```bash
+touch "$RL_DIR/evaluate_curriculum.py"
+```
+Add:
+
+```python
+import argparse
+import csv
+import json
+
+from pathlib import Path
+
+import matplotlib.pyplot as plt
+
+import numpy as np
+
+from stable_baselines3 import PPO
+
+from train_reward_design import (
+    create_env,
+)
+
+from train_obstacle_avoidance import (
+    sha256,
+)
+
+from evaluate_reward_design import (
+    aggregate_seeds,
+)
+
+from evaluation.obstacle_avoidance import (
+    make_targets,
+    evaluate_controller,
+    summarize_results,
+    save_csv,
+)
+
+
+def plot_training_curves(
+    histories,
+    output_dir,
+):
+
+    fig, axes = plt.subplots(
+        1,
+        2,
+        figsize=(12, 5),
+    )
+
+    metrics = [
+        (
+            "full_success_rate",
+            "Validation Success Rate",
+        ),
+
+        (
+            "full_collision_rate",
+            "Validation Collision Rate",
+        ),
+    ]
+
+    for strategy, runs in histories.items():
+
+        reference_steps = np.asarray([
+            int(row["step"])
+            for row in runs[0]
+        ])
+
+        for ax, (metric, title) in zip(
+            axes,
+            metrics,
+        ):
+
+            values = []
+
+            for rows in runs:
+
+                steps = np.asarray([
+                    int(row["step"])
+                    for row in rows
+                ])
+
+                if not np.array_equal(
+                    reference_steps,
+                    steps,
+                ):
+
+                    raise ValueError(
+                        "Validation timesteps differ "
+                        "between training runs."
+                    )
+
+                values.append([
+
+                    100 * float(row[metric])
+
+                    for row in rows
+                ])
+
+            values = np.asarray(values)
+
+            mean = np.mean(
+                values,
+                axis=0,
+            )
+
+            std = np.std(
+                values,
+                axis=0,
+
+                ddof=1 if len(values) > 1 else 0,
+            )
+
+            ax.plot(
+
+                reference_steps,
+
+                mean,
+
+                label=strategy,
+            )
+
+            if len(values) > 1:
+
+                ax.fill_between(
+
+                    reference_steps,
+
+                    np.clip(
+                        mean - std,
+                        0,
+                        100,
+                    ),
+
+                    np.clip(
+                        mean + std,
+                        0,
+                        100,
+                    ),
+
+                    alpha=0.15,
+                )
+
+            ax.set_title(title)
+
+            ax.set_xlabel(
+                "Training steps"
+            )
+
+            ax.set_ylabel("Percentage (%)")
+
+            ax.set_ylim(0, 100)
+
+            ax.legend()
+
+    fig.tight_layout()
+
+    fig.savefig(
+
+        output_dir
+        / "curriculum_learning_curves.png",
+
+        dpi=200,
+    )
+
+    plt.close(fig)
+
+
+def main():
+
+    parser = argparse.ArgumentParser()
+
+    parser.add_argument(
+        "--scene",
+        required=True,
+    )
+
+    parser.add_argument(
+        "--motor-policy",
+        required=True,
+    )
+
+    parser.add_argument(
+        "--run-dir",
+        required=True,
+    )
+
+    parser.add_argument(
+        "--output-dir",
+        default="results/curriculum",
+    )
+
+    parser.add_argument(
+        "--profile",
+        default="dense",
+    )
+
+    parser.add_argument(
+        "--seeds",
+        nargs="+",
+        type=int,
+        default=[0],
+    )
+
+    parser.add_argument(
+        "--strategies",
+
+        nargs="+",
+
+        choices=[
+            "full",
+            "fixed",
+            "adaptive",
+        ],
+
+        default=[
+            "full",
+            "fixed",
+            "adaptive",
+        ],
+    )
+
+    args = parser.parse_args()
+
+    run_dir = Path(
+        args.run_dir
+    )
+
+    output_dir = Path(
+        args.output_dir
+    )
+
+    output_dir.mkdir(
+
+        parents=True,
+
+        exist_ok=True,
+    )
+
+    env = create_env(
+
+        args.scene,
+
+        args.motor_policy,
+
+        reward_profile=args.profile,
+
+        skill_horizon=1,
+    )
+
+    try:
+
+        targets = make_targets(
+
+            env.scenario_env,
+
+            seed=300,
+
+            n_targets=32,
+        )
+
+        summaries = {}
+
+        histories = {}
+
+        reference_config = None
+
+        for strategy in args.strategies:
+
+            seed_summaries = []
+
+            histories[strategy] = []
+
+            for seed in args.seeds:
+
+                experiment_dir = (
+
+                    run_dir
+
+                    / strategy
+
+                    / f"seed_{seed}"
+                )
+
+                with (
+                    experiment_dir / "config.json"
+                ).open() as file:
+
+                    config = json.load(file)
+
+                if (
+                    config["profile"]
+                    != args.profile
+                ):
+
+                    raise ValueError(
+                        "Reward profiles differ."
+                    )
+
+                if (
+                    config["scene_sha256"]
+                    != sha256(args.scene)
+
+                    or config["motor_policy_sha256"]
+                    != sha256(args.motor_policy)
+                ):
+
+                    raise ValueError(
+                        "Scene or motor policy differs."
+                    )
+
+                comparison_config = {
+
+                    "timesteps": (
+                        config["actual_timesteps"]
+                    ),
+
+                    "skill_horizon": (
+                        config["skill_horizon"]
+                    ),
+
+                    "train_curriculum": (
+                        config["train_curriculum"]
+                    ),
+
+                    "validation_curriculum": (
+                        config["validation_curriculum"]
+                    ),
+                }
+
+                if reference_config is None:
+
+                    reference_config = (
+                        comparison_config
+                    )
+
+                elif (
+                    comparison_config
+                    != reference_config
+                ):
+
+                    raise ValueError(
+                        "Training or validation "
+                        "conditions differ between runs."
+                    )
+
+                model = PPO.load(
+
+                    experiment_dir
+                    / "best_model.zip",
+
+                    device="cpu",
+                )
+
+                results = evaluate_controller(
+
+                    env,
+
+                    model,
+
+                    targets,
+
+                    f"{strategy}_seed_{seed}",
+                )
+
+                seed_summaries.append(
+                    summarize_results(results)
+                )
+
+                save_csv(
+
+                    results,
+
+                    output_dir
+
+                    / f"{strategy}_seed_{seed}.csv",
+                )
+
+                with (
+                    experiment_dir
+
+                    / "validation_history.csv"
+                ).open() as file:
+
+                    histories[strategy].append(
+                        list(
+                            csv.DictReader(file)
+                        )
+                    )
+
+            summaries[strategy] = (
+                aggregate_seeds(
+                    seed_summaries
+                )
+            )
+
+        with (
+            output_dir / "summary.json"
+        ).open("w") as file:
+
+            json.dump(
+
+                summaries,
+
+                file,
+
+                indent=4,
+            )
+
+        print(
+            json.dumps(
+                summaries,
+                indent=4,
+            )
+        )
+
+        plot_training_curves(
+
+            histories,
+
+            output_dir,
+        )
+
+        # Compare test success and collision rates.
+
+        names = list(
+            summaries.keys()
+        )
+
+        fig, axes = plt.subplots(
+            1,
+            2,
+            figsize=(10, 4),
+        )
+
+        metrics = [
+            "success_rate",
+            "collision_rate",
+        ]
+
+        for ax, metric in zip(
+            axes,
+            metrics,
+        ):
+
+            means = [
+
+                summaries[name][metric]["mean"]
+                * 100
+
+                for name in names
+            ]
+
+            errors = [
+
+                (
+                    summaries[name][metric]["std"]
+                    or 0
+                ) * 100
+
+                for name in names
+            ]
+
+            ax.bar(
+
+                names,
+
+                means,
+
+                yerr=errors,
+
+                capsize=4,
+            )
+
+            ax.set_title(metric)
+
+            ax.set_ylim(0, 100)
+
+            ax.set_ylabel(
+                "Percentage (%)"
+            )
+
+        fig.tight_layout()
+
+        fig.savefig(
+
+            output_dir
+            / "curriculum_test_comparison.png",
+
+            dpi=200,
+        )
+
+        plt.close(fig)
+
+    finally:
+
+        env.close()
+
+
+if __name__ == "__main__":
+
+    main()
+```
+
+### 6.3. Run the Evaluation
+
+```bash
+run_rl --project "$MICRODUCK_RL" \
+    python "$RL_DIR/evaluate_curriculum.py" \
+    --scene "$VISUAL_SCENE" \
+    --motor-policy "$MICRODUCK_POLICY" \
+    --profile dense \
+    --run-dir "$RL_DIR/runs/curriculum/ppo" \
+    --output-dir "$RL_DIR/results/curriculum" \
+    --seeds 0
+```
+The evaluation generates:
+
+```text
+results/
+└── curriculum/
+    ├── training_targets.png
+    ├── full_seed_0.csv
+    ├── fixed_seed_0.csv
+    ├── adaptive_seed_0.csv
+    ├── summary.json
+    ├── curriculum_learning_curves.png
+    └── curriculum_test_comparison.png
+```
+
+### 6.4. Compare Learning Efficiency
+
+Inspect:
+
+```text
+curriculum_learning_curves.png
+```
+The main objective is to determine whether curriculum learning improves learning efficiency.
+
+For example, investigate:
+
+- Which strategy reaches a predefined validation success rate first?
+- Which strategy experiences fewer collisions during training evaluation?
+- Does the adaptive strategy outperform the fixed schedule?
+- Does the curriculum improve final test performance?
+- Does starting with simpler tasks introduce limitations when learning more difficult navigation behaviours?
+
+A curriculum may improve early learning without improving final performance.
+
+Both aspects should be reported independently.
+
+### 6.5. Analyse Stage Transitions
+
+Inspect the file:
+
+```text
+runs/curriculum/ppo/adaptive/seed_0/stage_events.csv
+```
+For illustration, the file may contain:
+
+```csv
+step,stage,available_targets,reason
+0,1,24,initial
+15360,2,48,performance
+56320,3,96,deadline
+```
+These are hypothetical values.
+
+> A `performance` transition indicates that the validation criteria were satisfied.
+> A `deadline` transition indicates that the training deadline was reached before the required performance criteria were satisfied.
+
+### 6.6. Visualize the Learned Policy
+
+Locate the adaptive curriculum checkpoint:
+
+```bash
+export CURRICULUM_POLICY="$RL_DIR/runs/curriculum/ppo/adaptive/seed_0/best_model.zip"
+```
+Reuse the skill selection visualization script from Tutorial 07:
+
+```bash
+run_rl --project "$MICRODUCK_RL" \
+    python "$RL_DIR/evaluate_skill_selection.py" \
+    --scene "$VISUAL_SCENE" \
+    --motor-policy "$MICRODUCK_POLICY" \
+    --model "$CURRICULUM_POLICY" \
+    --skill-horizon 1 \
+    --render
+```
+Visualize the other policies using the same scenario.
+
+### 6.7. Repeat with Multiple Seeds
+
+For a more reliable experimental comparison, repeat each strategy with independent training seeds.
+
+If seed 0 has already completed:
+
+```bash
+for STRATEGY in full fixed adaptive; do
+
+    for SEED in 1 2; do
+
+        run_rl --project "$MICRODUCK_RL" \
+            python "$RL_DIR/train_curriculum.py" \
+            --scene "$VISUAL_SCENE" \
+            --motor-policy "$MICRODUCK_POLICY" \
+            --strategy "$STRATEGY" \
+            --profile dense \
+            --timesteps 102400 \
+            --seed "$SEED" \
+            --run-name ppo
+
+    done
+
+done
+```
+Evaluate all seeds:
+
+```bash
+run_rl --project "$MICRODUCK_RL" \
+    python "$RL_DIR/evaluate_curriculum.py" \
+    --scene "$VISUAL_SCENE" \
+    --motor-policy "$MICRODUCK_POLICY" \
+    --profile dense \
+    --run-dir "$RL_DIR/runs/curriculum/ppo" \
+    --output-dir "$RL_DIR/results/curriculum" \
+    --seeds 0 1 2
+```
+
+### 6.8. Results Table
+
+Complete the following table:
+
+| Metric | No Curriculum | Fixed Curriculum | Adaptive Curriculum |
+| --- | --- | --- | --- |
+| Final success rate (%) | TBD | TBD | TBD |
+| Collision rate (%) | TBD | TBD | TBD |
+| Fall rate (%) | TBD | TBD | TBD |
+| Blocked-path success (%) | TBD | TBD | TBD |
+| Mean final distance (m) | TBD | TBD | TBD |
+| Mean successful path length (m) | TBD | TBD | TBD |
+| Steps to reach 60% validation success | TBD | TBD | TBD |
+
+For multiple seeds, report the mean and standard deviation.
+
+If a strategy never reaches the specified validation threshold, report it as "Not reached" rather than assigning an arbitrary timestep value.
+
+---
+
+## 7. Further Experiments
+
+### Experiment 1 - Curriculum Transition Thresholds
+
+Investigate different sccess rate requirements.
+
+| Configuration | Stage 1 Threshold | Stage 2 Threshold |
+| --- | ---: | ---: |
+| A | 50% | 50% |
+| B | 70% | 60% |
+| C | 80% | 80% |
+
+Higher thresholds may result in more time spent learning simpler tasks.
+
+However, they may also delay exposure to difficult scenarios.
+
+### Experiment 2 - Curriculum Scheduling
+
+Compare different fixed schedules.
+
+| Schedule | Stage 1 | Stage 2 | Stage 3 |
+| --- | ---: | ---: | ---: |
+| Fast progression | 10% | 20% | 70% |
+| Balanced progression | 25% | 30% | 45% |
+| Slow progression | 40% | 30% | 30% |
+
+Keep the total training budget unchanged.
+
+Determine whether MicroDuck benefits from additional time spent learning basic navigation.
+
+### Experiment 3 - Continuous Difficulty Progression
+
+Instead of defining three discrete stages, gradually modify task parameters.
+
+Possible parameters include:
+
+- Maximum target distance.
+- Initial target orientation.
+- Number of obstacles.
+- Obstacle density.
+- Probability of target occlusion.
+- Camera noise.
+
+This produces a more continuous curriculum instead of abrupt changes between difficulty stages.
+
+A curriculum that changes the obstacle layout requires extending the current scenario generation and reset functionality.
+
+### Experiment 4 - Catastrophic Forgetting
+
+Investigate whether the agent loses previously learned abilities when training on more difficult scenarios.
+
+Compare:
+
+| Strategy | Available Targets After Advancing |
+| --- | --- |
+| Cumulative curriculum | Previous and current targets |
+| Sequential curriculum | Only targets from the current difficulty group |
+
+Evaluate both policies separately on easy, intermediate and advanced scenarios.
+
+This helps determine whether maintaining previous experiences improves the retention of simpler behaviours.
+
+### Experiment 5 - Curriculum Learning for Human-Robot Interaction
+
+The same methodology can be applied to interaction tasks.
+
+For example, MicroDuck could progressively learn to participate in a joint attention game.
+
+```mermaid
+flowchart TD
+
+    A["Stage 1: One Visible Object"]
+
+    A --> B["Stage 2: Multiple Objects"]
+
+    B --> C["Stage 3: Human Selects Target"]
+
+    C --> D["Stage 4: Ambiguous or Occluded Target"]
+
+    D --> E["Adaptive Interaction Policy"]
+```
+Possible curriculum stages:
+
+| Stage | Interaction Task |
+| --- | --- |
+| 1 | Approach one clearly visible object |
+| 2 | Select the correct object among several alternatives |
+| 3 | Identify an object indicated by a person |
+| 4 | Respond when the object is partially occluded |
+| 5 | Adapt behaviour to different human interaction patterns |
+
+These experiments would require additional perception and interaction modules. However, the underlying curriculum scheduling methodology could be reused.
+
+---
+
+**MicroDuck-RL-HRI** Open Research and Simulation Framework for Human-Robot Interaction.
 
