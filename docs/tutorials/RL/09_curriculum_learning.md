@@ -980,4 +980,533 @@ The policy continues learning from its existing parameters.
 
 ## 5. Train MicroDuck with Curriculum Learning
 
+### 5.1. Create the Training Script
+
+Create:
+
+```bash
+touch "$RL_DIR/train_curriculum.py"
+```
+Add:
+
+```python
+import argparse
+import json
+
+from pathlib import Path
+
+from stable_baselines3 import PPO
+
+from stable_baselines3.common.env_checker import (
+    check_env,
+)
+
+from stable_baselines3.common.monitor import Monitor
+
+from train_reward_design import (
+    create_env,
+)
+
+from train_obstacle_avoidance import (
+    sha256,
+)
+
+from rewards.navigation_rewards import (
+    REWARD_CONFIGS,
+)
+
+from evaluation.curriculum_scenarios import (
+    make_curriculum,
+    plot_curriculum,
+)
+
+from callbacks.curriculum_callback import (
+    CurriculumCallback,
+)
+
+
+ROOT = Path(__file__).resolve().parent
+
+
+def serialize_curriculum(curriculum):
+
+    return [
+
+        [
+            {
+                "target": target.tolist(),
+
+                "blocked": bool(blocked),
+            }
+
+            for target, blocked in stage
+        ]
+
+        for stage in curriculum
+    ]
+
+
+def main():
+
+    parser = argparse.ArgumentParser()
+
+    parser.add_argument(
+        "--scene",
+        required=True,
+    )
+
+    parser.add_argument(
+        "--motor-policy",
+        required=True,
+    )
+
+    parser.add_argument(
+        "--strategy",
+
+        choices=[
+            "full",
+            "fixed",
+            "adaptive",
+        ],
+
+        default="adaptive",
+    )
+
+    parser.add_argument(
+        "--profile",
+
+        choices=list(
+            REWARD_CONFIGS.keys()
+        ),
+
+        default="dense",
+    )
+
+    parser.add_argument(
+        "--timesteps",
+        type=int,
+        default=102400,
+    )
+
+    parser.add_argument(
+        "--seed",
+        type=int,
+        default=0,
+    )
+
+    parser.add_argument(
+        "--run-name",
+        default="ppo",
+    )
+
+    parser.add_argument(
+        "--check-only",
+        action="store_true",
+    )
+
+    args = parser.parse_args()
+
+    if (
+        args.timesteps <= 0
+
+        or args.timesteps % 512 != 0
+    ):
+
+        parser.error(
+            "--timesteps must be a positive "
+            "multiple of 512."
+        )
+
+    train_env = create_env(
+
+        args.scene,
+
+        args.motor_policy,
+
+        reward_profile=args.profile,
+
+        skill_horizon=1,
+    )
+
+    eval_env = None
+
+    try:
+
+        train_curriculum = make_curriculum(
+
+            train_env,
+
+            seed=100,
+
+            n_easy=24,
+
+            n_intermediate=24,
+
+            n_blocked=48,
+        )
+
+        train_env.scenario_env.targets = (
+            train_curriculum[0]
+        )
+
+        if args.check_only:
+
+            check_env(
+                train_env,
+                warn=True,
+            )
+
+            print(
+                "Observation space:",
+                train_env.observation_space,
+            )
+
+            print(
+                "Action space:",
+                train_env.action_space,
+            )
+
+            for i, stage in enumerate(
+                train_curriculum
+            ):
+
+                print(
+                    f"Stage {i + 1}:",
+                    len(stage),
+                    "targets",
+                )
+
+            plot_curriculum(
+
+                train_env,
+
+                train_curriculum,
+
+                ROOT / "results"
+                / "curriculum"
+                / "training_targets.png",
+            )
+
+            return
+
+        eval_env = create_env(
+
+            args.scene,
+
+            args.motor_policy,
+
+            reward_profile=args.profile,
+
+            skill_horizon=1,
+        )
+
+        eval_curriculum = make_curriculum(
+
+            eval_env,
+
+            seed=200,
+
+            n_easy=8,
+
+            n_intermediate=8,
+
+            n_blocked=16,
+        )
+
+        run_dir = (
+
+            ROOT
+
+            / "runs"
+
+            / "curriculum"
+
+            / args.run_name
+
+            / args.strategy
+
+            / f"seed_{args.seed}"
+        )
+
+        run_dir.mkdir(
+            parents=True,
+            exist_ok=False,
+        )
+
+        config = vars(args).copy()
+
+        config["skill_horizon"] = 1
+
+        config["train_target_seed"] = 100
+
+        config["validation_target_seed"] = 200
+
+        config["test_target_seed"] = 300
+
+        config["scene_sha256"] = sha256(
+            args.scene
+        )
+
+        config["motor_policy_sha256"] = sha256(
+            args.motor_policy
+        )
+
+        config["train_curriculum"] = (
+            serialize_curriculum(
+                train_curriculum
+            )
+        )
+
+        config["validation_curriculum"] = (
+            serialize_curriculum(
+                eval_curriculum
+            )
+        )
+
+        with (run_dir / "config.json").open("w") as file:
+
+            json.dump(
+                config,
+                file,
+                indent=4,
+            )
+
+        plot_curriculum(
+
+            train_env,
+
+            train_curriculum,
+
+            run_dir / "training_targets.png",
+        )
+
+        callback = CurriculumCallback(
+
+            train_env=train_env,
+
+            eval_env=eval_env,
+
+            train_curriculum=train_curriculum,
+
+            eval_curriculum=eval_curriculum,
+
+            run_dir=run_dir,
+
+            total_timesteps=args.timesteps,
+
+            strategy=args.strategy,
+        )
+
+        model = PPO(
+
+            policy="MlpPolicy",
+
+            env=Monitor(
+                train_env
+            ),
+
+            learning_rate=3e-4,
+
+            n_steps=512,
+
+            batch_size=64,
+
+            n_epochs=10,
+
+            gamma=0.99,
+
+            gae_lambda=0.95,
+
+            ent_coef=0.01,
+
+            policy_kwargs={
+                "net_arch": [64, 64],
+            },
+
+            tensorboard_log=str(
+                run_dir / "tensorboard"
+            ),
+
+            device="cpu",
+
+            seed=args.seed,
+
+            verbose=1,
+        )
+
+        model.learn(
+
+            total_timesteps=args.timesteps,
+
+            callback=callback,
+        )
+
+        model.save(
+            run_dir / "final_model"
+        )
+
+        config["actual_timesteps"] = (
+            model.num_timesteps
+        )
+
+        with (run_dir / "config.json").open("w") as file:
+
+            json.dump(
+                config,
+                file,
+                indent=4,
+            )
+
+    finally:
+
+        train_env.close()
+
+        if eval_env is not None:
+
+            eval_env.close()
+
+
+if __name__ == "__main__":
+
+    main()
+```
+
+### 5.2. Validate the Curriculum
+
+Before training:
+
+```bash
+run_rl --project "$MICRODUCK_RL" \
+    python "$RL_DIR/train_curriculum.py" \
+    --scene "$VISUAL_SCENE" \
+    --motor-policy "$MICRODUCK_POLICY" \
+    --check-only
+```
+Expected output:
+
+```text
+Action space: Discrete(7)
+
+Stage 1: 24 targets
+
+Stage 2: 48 targets
+
+Stage 3: 96 targets
+```
+The following figure will also be generated:
+
+```text
+reinforcement_learning/python_rl/results/
+└── curriculum/
+    └── training_targets.png
+```
+Inspect the target distributions before starting training.
+
+If the generator cannot find enough easy targets, verify:
+
+- Camera orientation.
+- Target segmentation.
+- Obstacle positions.
+- Initial robot orientation.
+- Target visiblity conditions.
+
+Do not simply remove the visibility requirement without checking why detection fails.
+
+### 5.3. Run a Short Training Experiment
+
+```bash
+run_rl --project "$MICRODUCK_RL" \
+    python "$RL_DIR/train_curriculum.py" \
+    --scene "$VISUAL_SCENE" \
+    --motor-policy "$MICRODUCK_POLICY" \
+    --strategy adaptive \
+    --timesteps 1024 \
+    --run-name smoke_test
+```
+This verifies:
+
+- Curriculum generation.
+- PPO training.
+- Stage transitions.
+- Validation.
+- Checkpoint saving.
+
+Because the smoke test is shorter than the regular validation interval, stage transitions will occur according to the training deadlines.
+
+### 5.4. Train Without Curriculum Learning
+
+This experiment will serve as the baseline:
+
+```bash
+run_rl --project "$MICRODUCK_RL" \
+    python "$RL_DIR/train_curriculum.py" \
+    --scene "$VISUAL_SCENE" \
+    --motor-policy "$MICRODUCK_POLICY" \
+    --strategy full \
+    --profile dense \
+    --timesteps 102400 \
+    --seed 0 \
+    --run-name ppo
+```
+MicroDuck receives all 96 training targets from the beginning.
+
+### 5.5. Train with a Fixed Curriculum
+
+```bash
+run_rl --project "$MICRODUCK_RL" \
+    python "$RL_DIR/train_curriculum.py" \
+    --scene "$VISUAL_SCENE" \
+    --motor-policy "$MICRODUCK_POLICY" \
+    --strategy fixed \
+    --profile dense \
+    --timesteps 102400 \
+    --seed 0 \
+    --run-name ppo
+```
+Expected transition scheduler:
+
+| Training Steps | Stage |
+| --- | --- |
+| 0–25,600 | Stage 1 |
+| 25,600–56,320 | Stage 2 |
+| 56,320–102,400 | Stage 3 |
+
+The target distribution changes at subsequent episode resets.
+
+### 5.6. Train with an Adaptive Curriculum
+
+```bash
+run_rl --project "$MICRODUCK_RL" \
+    python "$RL_DIR/train_curriculum.py" \
+    --scene "$VISUAL_SCENE" \
+    --motor-policy "$MICRODUCK_POLICY" \
+    --strategy adaptive \
+    --profile dense \
+    --timesteps 102400 \
+    --seed 0 \
+    --run-name ppo
+```
+Stage transitions may occurs earlier than the fixed schedule if the validation conditions are satisfied. Otherwise, the training deadlines ensure progression.
+
+## 5.7. Training Configuration
+
+| Parameter | Value |
+| --- | --- |
+| Algorithm | PPO |
+| Policy | MlpPolicy |
+| Observation dimensions | 12 |
+| Number of actions | 7 |
+| Skill horizon | 1 |
+| Learning rate | 0.0003 |
+| Rollout length | 512 |
+| Batch size | 64 |
+| Network architecture | [64, 64] |
+| Training timesteps | 102,400 |
+| Validation frequency | 5,120 steps |
+| Final training target set | 96 |
+| Validation target set | 32 |
+| Independent test targets | 32 |
+
+The reward configuration is selected from Tutorial 08.
+
 
