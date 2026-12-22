@@ -63,3 +63,7 @@ flowchart TD
 
 ### Learning Objectives
 
+- Understand the difference between training, validation and testing.
+- Design reproducible robot navigation experiments.
+- Evaluate policies with different observation and action spaces.
+- 
