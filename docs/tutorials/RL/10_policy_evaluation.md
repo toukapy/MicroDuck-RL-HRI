@@ -66,4 +66,129 @@ flowchart TD
 - Understand the difference between training, validation and testing.
 - Design reproducible robot navigation experiments.
 - Evaluate policies with different observation and action spaces.
-- 
+- Record and visualize robot trajectories.
+- Identify common failure conditions.
+- Compare independent training runs.
+- Present reinforcement learning results using appropriate metrics.
+
+### Environment Setup
+
+Open an Ubuntu or WSL2 terminal:
+
+```bash
+cd ~/RL_HRI
+
+export HRI_ROOT="$(pwd)"
+
+export RL_DIR="$HRI_ROOT/reinforcement_learning/python_rl"
+```
+
+Locate the MicroDuck RL installation:
+
+```bash
+if [ -d "$HRI_ROOT/external/microduck_rl" ]; then
+    export MICRODUCK_RL="$HRI_ROOT/external/microduck_rl"
+else
+    export MICRODUCK_RL="$HRI_ROOT/microduck_rl"
+fi
+```
+
+Define the execution function:
+
+```bash
+run_rl() {
+    uv run \
+        --with gymnasium \
+        --with stable-baselines3 \
+        --with tensorboard \
+        --with matplotlib \
+        "$@"
+}
+```
+
+Set the evaluation scene:
+
+```bash
+export VISUAL_SCENE="$MICRODUCK_RL/src/mjlab_microduck/robot/microduck/scene_hri_visual.xml"
+```
+
+Reuse the pretrained motor policy:
+
+```bash
+echo "$MICRODUCK_POLICY"
+```
+
+If necessary:
+
+```bash
+find "$MICRODUCK_RL" -name "*.onnx"
+```
+
+```bash
+export MICRODUCK_POLICY="/absolute/path/to/velstand.onnx"
+```
+
+---
+
+## 2. Experimental Evaluation Protocol
+
+### 2.1. Training, Validation and Testing
+
+A complete reinforcement learning experiment should distinguish between three types of scenarios.
+
+| Dataset | Purpose |
+| --- | --- |
+| Training | Learn policy parameters |
+| Validation | Select checkpoints and hyperparameters |
+| Testing | Measure final policy performance |
+
+```mermaid
+flowchart LR
+
+    A["Training Scenarios"] --> B["Train Policy"]
+
+    B --> C["Validation Scenarios"]
+
+    C --> D["Select Best Checkpoint"]
+
+    D --> E["Independent Test Scenarios"]
+
+    E --> F["Final Results"]
+```
+Test scenarios should not be used to select the best checkpoint or modify reward weights.
+
+If a policy is modified after examining test results, a new independent test set should be reserved for the final evaluation.
+
+### 2.2. Policies to Evaluate
+
+The previous tutorials introduced different policy interfaces.
+
+| Policy | Observation Dimensions | Action Space |
+| --- | ---: | --- |
+| Target Reaching | 11 | Continuous |
+| Obstacle Avoidance | 20 | Continuous |
+| Visual Navigation | 12 | Continuous |
+| Skill Selection | 12 | Discrete |
+| Reward Design | 12 | Discrete |
+| Curriculum Learning | 12 | Discrete |
+
+The evaluator must provide each policy with the observation format used during training. The same pretrained ONNX motor policy is used by all navigation controllers.
+
+### 2.3. Controlled Evaluation Conditions
+
+All policies should use:
+
+- The same evaluation scene.
+- The same motor policy.
+- Identical target positions.
+- Identical initial robot conditions.
+- The same maximum episode duration.
+- The same collision detection mechanism.
+
+Different policies may have received different amounts of training.
+
+Consequently, a comparison of the available checkpoints is a descriptive performance comparison. To study learning efficiency or isolate a particular algorithmic improvement, matched training budgets and controlled training experiments are required.
+
+### 2.4. Evaluation Scenarios
+
+
