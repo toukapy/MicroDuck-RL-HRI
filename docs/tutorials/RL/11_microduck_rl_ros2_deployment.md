@@ -150,3 +150,154 @@ cd "$MICRODUCK_ROS2"
 pixi run ros2 topic list
 ```
 Depending on the installed repository version and enabled components, topics may include:
+
+| Topic | Purpose |
+| --- | --- |
+| `/cmd_vel` | Robot velocity commands |
+| `/joint_states` | Joint positions and velocities |
+| `/odom` | Robot odometry |
+| `/imu/data` | Inertial measurements |
+| `/camera/image_raw` | RGB camera images |
+| `/camera/depth/image_raw` | Depth images |
+| `/microduck/joint_targets` | Joint control targets |
+| `/microduck/policy_state` | Current motor policy state |
+| `/tf` | Coordinate transformations |
+
+### 2.2 Verify Velocity Commands
+
+Inspect the velocity command interface:
+
+```bash
+pixi run ros2 topic info /cmd_vel --verbose
+```
+Expected message type:
+
+```text
+geometry_msgs/msg/Twist
+```
+Test forward motion in simulation:
+
+```bash
+pixi run ros2 topic pub -r 5 \
+    /cmd_vel \
+    geometry_msgs/msg/Twist \
+    "{linear: {x: 0.10}, angular: {z: 0.0}}"
+```
+Press `Ctrl+C` and send a zero-velocity command:
+
+```bash
+pixi run ros2 topic pub --once \
+    /cmd_vel \
+    geometry_msgs/msg/Twist \
+    "{}"
+```
+Do not run other velocity command publishers, such as teleoperation or Nav2, during this test.
+
+### 2.3. Verify Sensor Topics
+
+```bash
+pixi run ros2 topic echo /joint_states --once
+```
+
+```bash
+pixi run ros2 topic echo /odom --once
+```
+Check the camera publication frequency:
+
+```bash
+pixi run ros2 topic hz /camera/image_raw
+```
+
+> [!IMPORTANT]
+> The original ROS 2 simulation uses its own robot scene and head camera configuration.
+> These are not necessarily identical to the custom visual navigation environment developed in Tutorial 06.
+> For this reason, the main deployment experiment in this tutorial will use our existing MuJoCo training environment.
+> Stop the original simulation before continuing.
+
+---
+
+## 3. Deployment Architecture
+
+### 3.1. Separate the Software Environments
+
+The reinforcement learning and ROS 2 components will execute in separate Python environments.
+
+| Environment | Components |
+| --- | --- |
+| MicroDuck RL — uv | MuJoCo, perception, simulation and motor policy |
+| MicroDuck ROS 2 — Pixi | ROS 2 communication and ONNX inference |
+
+ROSBridge connects both environments without requiring `rclpy` inside the original reinforcement learning environment.
+
+```mermaid
+flowchart LR
+
+    subgraph UV["MicroDuck RL - uv"]
+
+        A["MuJoCo"]
+        B["Visual Perception"]
+        C["Simulation Bridge"]
+
+        A --> B
+        B --> C
+    end
+
+    subgraph ROS["MicroDuck ROS 2 - Pixi"]
+
+        D["ROSBridge Server"]
+        E["Observation Topic"]
+        F["RL Policy Node"]
+        G["Action Topic"]
+
+        D --> E
+        E --> F
+        F --> G
+        G --> D
+    end
+
+    C <-->|WebSocket| D
+
+    C --> H["Motor Policy"]
+
+    H --> A
+```
+
+### 3.2. ROS 2 Communication Interface
+
+We will introduce a dedicated namespace for the reinforcement learning deployment.
+
+| Topic | Message Type | Purpose |
+| --- | --- | --- |
+| `/microduck_hri/observation` | `std_msgs/msg/Float64MultiArray` | Visual observations |
+| `/microduck_hri/action` | `std_msgs/msg/Float64MultiArray` | Normalized velocity action |
+| `/microduck_hri/cmd_vel` | `geometry_msgs/msg/Twist` | Diagnostic velocity command in physical units |
+| `/microduck_hri/status` | `std_msgs/msg/String` | Simulation status |
+
+The namespaced topics prevent interference with other MicroDuck controllers.
+
+### 3.3. Observation and Action formats
+
+The observation message contains:
+
+```text
+[
+    episode_id,
+    navigation_step,
+    terminated,
+    observation_0,
+    observation_1,
+    ...
+    observation_11
+]
+```
+The action message contains:
+
+```text
+[
+    episode_id,
+    navigation_step,
+    normalized_linear_velocity,
+    normalized_angular_velocity
+]
+```
+The episode 
