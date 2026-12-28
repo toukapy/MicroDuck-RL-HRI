@@ -1247,3 +1247,635 @@ For discrete policies, the selected skill is maintained for the same number of n
 ## 6. Connect the MuJoCo Environment to ROS 2
 
 ### 6.1. Start ROS Bridge
+
+Check that ROSBridge is installed:
+
+```bash
+cd "$MICRODUCK_ROS2"
+
+pixi run ros2 pkg prefix rosbridge_server
+```
+If the package is missing from the Pixi environment, install it using the ROS 2 Jazzy RoboStack package:
+
+```bash
+pixi add ros-jazzy-rosbridge-suite
+```
+This modifies the Pixi project configuration and lockfile.
+
+> [!NOTE]
+> If ROSBridge was already installed during the installation tutorials, this step is unnecessary.
+
+Launch ROSBridge:
+
+```bash
+export ROS_DOMAIN_ID=42
+
+pixi run ros2 launch \
+    rosbridge_server \
+    rosbridge_websocket_launch.xml \
+    address:=127.0.0.1 \
+    port:=9090
+```
+The WebSocket endpoint becomes:
+
+```text
+ws://127.0.0.1:9090
+```
+Keep this terminal open.
+
+### 6.2. Implement the Simulation Bridge
+
+The simulation bridge will:
+
+1. Generate visual observations using the existing MuJoCo environment.
+2. Publish observations through ROSBridge.
+3. Wait for the corresponding policy action.
+4. Execute the action using the pretrained motor policy.
+5. Update the environment.
+6. Repeat until the episode terminates.
+
+This is a synchronized, lockstep simulation. The environment advances only after receiving the action corresponding to the current observation.
+
+Create:
+
+```bash
+touch "$RL_DIR/deployment/mujoco_rosbridge.py"
+```
+Add:
+
+```python
+import argparse
+import hashlib
+import json
+import secrets
+import time
+
+from pathlib import Path
+
+import numpy as np
+
+from websockets.sync.client import connect
+
+from train_visual_navigation import (
+    create_env,
+)
+
+
+OBSERVATION_TOPIC = (
+    "/microduck_hri/observation"
+)
+
+ACTION_TOPIC = (
+    "/microduck_hri/action"
+)
+
+STATUS_TOPIC = (
+    "/microduck_hri/status"
+)
+
+
+def sha256(filename):
+
+    return hashlib.sha256(
+        Path(filename).read_bytes()
+    ).hexdigest()
+
+
+def send(ws, message):
+
+    ws.send(
+        json.dumps(
+            message,
+            allow_nan=False,
+        )
+    )
+
+
+def publish(ws, topic, data):
+
+    send(ws, {
+
+        "op": "publish",
+
+        "topic": topic,
+
+        "msg": data,
+    })
+
+
+def configure_bridge(ws):
+
+    send(ws, {
+
+        "op": "advertise",
+
+        "topic": OBSERVATION_TOPIC,
+
+        "type": "std_msgs/msg/Float64MultiArray",
+    })
+
+    send(ws, {
+
+        "op": "advertise",
+
+        "topic": STATUS_TOPIC,
+
+        "type": "std_msgs/msg/String",
+    })
+
+    send(ws, {
+
+        "op": "subscribe",
+
+        "topic": ACTION_TOPIC,
+
+        "type": "std_msgs/msg/Float64MultiArray",
+
+        "queue_length": 1,
+    })
+
+
+def publish_observation(
+    ws,
+    episode_id,
+    step,
+    observation,
+    terminated=False,
+):
+
+    data = [
+
+        float(episode_id),
+
+        float(step),
+
+        float(terminated),
+
+        *np.asarray(
+            observation,
+            dtype=np.float64,
+        ).tolist(),
+    ]
+
+    publish(
+
+        ws,
+
+        OBSERVATION_TOPIC,
+
+        {
+            "data": data
+        },
+    )
+
+
+def wait_for_action(
+    ws,
+    episode_id,
+    step,
+    observation,
+    timeout=2.0,
+):
+
+    deadline = (
+        time.monotonic() + timeout
+    )
+
+    while time.monotonic() < deadline:
+
+        # Retransmit the observation if the
+        # first message or action is missed.
+
+        publish_observation(
+
+            ws,
+
+            episode_id,
+
+            step,
+
+            observation,
+        )
+
+        retry_deadline = min(
+
+            deadline,
+
+            time.monotonic() + 0.15,
+        )
+
+        while time.monotonic() < retry_deadline:
+
+            remaining = (
+                retry_deadline - time.monotonic()
+            )
+
+            try:
+
+                raw = ws.recv(
+                    timeout=max(remaining, 0)
+                )
+
+            except TimeoutError:
+
+                break
+
+            message = json.loads(raw)
+
+            if message.get("topic") != ACTION_TOPIC:
+
+                continue
+
+            data = np.asarray(
+
+                message["msg"]["data"],
+
+                dtype=np.float64,
+            )
+
+            if data.shape != (4,):
+
+                continue
+
+            if not np.all(np.isfinite(data)):
+
+                continue
+
+            if (
+
+                data[0] != episode_id
+
+                or data[1] != step
+            ):
+
+                continue
+
+            action = data[2:].astype(
+                np.float32
+            )
+
+            if np.any(np.abs(action) > 1.001):
+
+                continue
+
+            return np.clip(
+                action,
+                -1.0,
+                1.0,
+            )
+
+    raise TimeoutError(
+        "No matching ROS 2 action received."
+    )
+
+
+def main():
+
+    parser = argparse.ArgumentParser()
+
+    parser.add_argument(
+        "--scene",
+        required=True,
+    )
+
+    parser.add_argument(
+        "--motor-policy",
+        required=True,
+    )
+
+    parser.add_argument(
+        "--metadata",
+        required=True,
+    )
+
+    parser.add_argument(
+        "--url",
+        default="ws://127.0.0.1:9090",
+    )
+
+    parser.add_argument(
+        "--target-x",
+        type=float,
+        default=0.8,
+    )
+
+    parser.add_argument(
+        "--target-y",
+        type=float,
+        default=0.45,
+    )
+
+    parser.add_argument(
+        "--seed",
+        type=int,
+        default=0,
+    )
+
+    args = parser.parse_args()
+
+    with Path(args.metadata).open() as file:
+
+        metadata = json.load(file)
+
+    if metadata["scene_sha256"] != sha256(
+        args.scene
+    ):
+
+        raise ValueError(
+            "Scene differs from export configuration."
+        )
+
+    if metadata["motor_policy_sha256"] != sha256(
+        args.motor_policy
+    ):
+
+        raise ValueError(
+            "Motor policy differs from export configuration."
+        )
+
+    env = create_env(
+
+        args.scene,
+
+        args.motor_policy,
+
+        render_mode="human",
+    )
+
+    try:
+
+        with connect(
+
+            args.url,
+
+            open_timeout=10,
+
+        ) as ws:
+
+            configure_bridge(ws)
+
+            # Allow ROS topic discovery.
+
+            time.sleep(1.0)
+
+            episode_id = secrets.randbits(32)
+
+            step = 0
+
+            observation, info = env.reset(
+
+                seed=args.seed,
+
+                options={
+
+                    "target_xy": [
+
+                        args.target_x,
+
+                        args.target_y,
+                    ]
+                },
+            )
+
+            total_reward = 0.0
+
+            completed = False
+
+            print(
+                "ROS 2 simulation bridge connected."
+            )
+
+            while True:
+
+                start_time = (
+                    time.perf_counter()
+                )
+
+                try:
+
+                    action = wait_for_action(
+
+                        ws,
+
+                        episode_id,
+
+                        step,
+
+                        observation,
+                    )
+
+                except TimeoutError as error:
+
+                    print(error)
+
+                    print(
+                        "Simulation paused. "
+                        "No further physics steps."
+                    )
+
+                    break
+
+                (
+                    observation,
+                    reward,
+                    terminated,
+                    truncated,
+                    info,
+                ) = env.step(action)
+
+                total_reward += float(reward)
+
+                step += 1
+
+                completed = bool(
+
+                    terminated or truncated
+                )
+
+                status = {
+
+                    "episode_id": episode_id,
+
+                    "step": step,
+
+                    "distance_to_target": float(
+                        info["distance_to_target"]
+                    ),
+
+                    "collision": bool(
+                        info.get("collision", False)
+                    ),
+
+                    "success": bool(
+                        info.get("is_success", False)
+                    ),
+
+                    "completed": completed,
+                }
+
+                publish(
+
+                    ws,
+
+                    STATUS_TOPIC,
+
+                    {
+                        "data": json.dumps(status)
+                    },
+                )
+
+                env.render()
+
+                if completed:
+
+                    break
+
+                # Maintain approximately 5 Hz
+                # navigation execution in wall time.
+
+                elapsed = (
+
+                    time.perf_counter()
+
+                    - start_time
+                )
+
+                time.sleep(
+                    max(0.0, 0.20 - elapsed)
+                )
+
+            # Notify the policy node that this
+            # episode is no longer active.
+
+            publish_observation(
+
+                ws,
+
+                episode_id,
+
+                step,
+
+                observation,
+
+                terminated=True,
+            )
+
+            print("Episode completed:", completed)
+
+            print("Total reward:", total_reward)
+
+            print(
+                "Termination reason:",
+
+                info.get(
+                    "termination_reason",
+                    "communication_timeout",
+                )
+            )
+
+    finally:
+
+        env.close()
+
+
+if __name__ == "__main__":
+
+    main()
+```
+
+### 6.3. Communication Watchdog
+
+The implementation includes two communication safeguards:
+
+- The ROS 2 node stops publishing non-zero diagnostic velocity commands when observations become stale.
+- The MuJoCo bridge stops advancing the simulation when a matching action is not received.
+
+> [!NOTE]
+> If ROSBridge disconnects, the simulation process exits and closes the environment. 
+
+These mechanisms are appropriate for this simulation experiment. They are not certified physical robot safety mechanisms.
+
+---
+
+## 7. Execute and Monitor the Complete System
+
+We will use four terminals.
+
+Do not launch the original `pixi run sim` simulation at the same time.
+
+### Terminal 1 - ROSBridge
+
+```bash
+cd ~/RL_HRI/microduck_ros2
+
+export ROS_DOMAIN_ID=42
+
+pixi run ros2 launch \
+    rosbridge_server \
+    rosbridge_websocket_launch.xml \
+    address:=127.0.0.1 \
+    port:=9090
+```
+Adjust the repository path if it is installed under `external/`.
+
+### Terminal 2 - ROS 2 Reinforcement Learning Node
+
+Define the paths in this terminal:
+
+```bash
+export HRI_ROOT="$HOME/RL_HRI"
+
+export RL_DIR="$HRI_ROOT/reinforcement_learning/python_rl"
+
+export DEPLOYMENT_POLICY="$RL_DIR/deployment/policies/navigation_policy.onnx"
+
+export ROS_DOMAIN_ID=42
+```
+Navigate to the MicroDuck ROS 2 repository:
+
+```bash
+cd ~/RL_HRI/microduck_ros2
+```
+Execute the policy node:
+
+```bash
+PYTHONPATH="$RL_DIR${PYTHONPATH:+:$PYTHONPATH}" \
+    pixi run python \
+    "$RL_DIR/deployment/ros2_policy_node.py" \
+    --model "$DEPLOYMENT_POLICY"
+```
+Expected output:
+
+```text
+Loaded skill policy; skill horizon=1
+```
+Or, for a continuous policy:
+
+```text
+Loaded continuous policy; skill horizon=1
+```
+
+### Terminal 3 - MuJoCo Simulation
+
+Reuse the variables and `run_rl` function defined in Section 1.
+
+Execute:
+
+```bash
+run_rl --project "$MICRODUCK_RL" \
+    python "$RL_DIR/deployment/mujoco_rosbridge.py" \
+    --scene "$VISUAL_SCENE" \
+    --motor-policy "$MICRODUCK_POLICY" \
+    --metadata "$RL_DIR/deployment/policies/navigation_policy.json"
+```
+MicroDuck should begin executing the learned navigation policy.
+
+### Terminal 4 - Monitor ROS 2 Topics
+
+```bash
+cd ~/RL_HRI/microduck_ros2
+
+export ROS_DOMAIN_ID=42
+```
+List the available topics:
+
