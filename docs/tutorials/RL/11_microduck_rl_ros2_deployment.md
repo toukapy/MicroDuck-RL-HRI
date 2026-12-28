@@ -745,4 +745,505 @@ It does not replace full navigation evaluation.
 
 ### 5.1. Verify the ROS 2 Python Environment
 
+Open a terminal:
 
+```bash
+cd "$MICRODUCK_ROS2"
+```
+Check the required Python Packages:
+
+```bash
+pixi run python -c "import rclpy, numpy, onnxruntime; print('ROS 2 inference dependencies available')"
+```
+The existing MicroDuck ROS 2 environment should already include ONNX Runtime for the low-level motor policies.
+
+### 5.2. Create the Policy Node
+
+Create:
+
+```bash
+touch "$RL_DIR/deployment/ros2_policy_node.py"
+```
+Add:
+
+```python
+import argparse
+import hashlib
+import json
+import time
+
+from pathlib import Path
+
+import numpy as np
+import onnxruntime as ort
+
+import rclpy
+
+from rclpy.node import Node
+
+from std_msgs.msg import Float64MultiArray
+
+from geometry_msgs.msg import Twist
+
+from controllers.navigation_skills import (
+    NavigationSkill,
+    execute_skill,
+)
+
+class MicroDuckRLPolicyNode(Node):
+
+    def __init__(self, model_path):
+
+        super().__init__(
+            "microduck_rl_policy"
+        )
+
+        model_path = Path(model_path)
+
+        with model_path.with_suffix(
+            ".json"
+        ).open() as file:
+
+            self.metadata = json.load(file)
+
+        actual_hash = hashlib.sha256(
+            model_path.read_bytes()
+        ).hexdigest()
+
+        if (
+            actual_hash
+            != self.metadata["onnx_sha256"]
+        ):
+
+            raise ValueError(
+                "ONNX checkpoint checksum mismatch."
+            )
+
+        self.session = ort.InferenceSession(
+
+            str(model_path),
+
+            providers=[
+                "CPUExecutionProvider"
+            ],
+        )
+
+        self.kind = self.metadata["kind"]
+
+        self.skill_horizon = (
+            self.metadata["skill_horizon"]
+        )
+
+        self.action_publisher = (
+            self.create_publisher(
+
+                Float64MultiArray,
+
+                "/microduck_hri/action",
+
+                10,
+            )
+        )
+
+        self.velocity_publisher = (
+            self.create_publisher(
+
+                Twist,
+
+                "/microduck_hri/cmd_vel",
+
+                10,
+            )
+        )
+
+        self.observation_subscription = (
+            self.create_subscription(
+
+                Float64MultiArray,
+
+                "/microduck_hri/observation",
+
+                self.observation_callback,
+
+                10,
+            )
+        )
+
+        self.episode_id = None
+
+        self.last_step = -1
+
+        self.last_observation_time = None
+
+        self.cached_action = None
+
+        self.selected_skill = None
+
+        self.active = False
+
+        self.timeout = 1.0
+
+        self.watchdog_timer = self.create_timer(
+
+            0.05,
+
+            self.watchdog,
+        )
+
+        self.get_logger().info(
+
+            f"Loaded {self.kind} policy; "
+
+            f"skill horizon={self.skill_horizon}"
+        )
+
+    def predict(self, observation):
+
+        output = self.session.run(
+
+            None,
+
+            {
+                "observation": observation[None, :]
+            },
+        )[0]
+
+        if self.kind == "continuous":
+
+            return np.clip(
+
+                output.reshape(2),
+
+                -1.0,
+
+                1.0,
+            ).astype(np.float32)
+
+        skill_id = int(
+            output.reshape(-1)[0]
+        )
+
+        return NavigationSkill(skill_id)
+
+    def publish_velocity(self, action):
+
+        msg = Twist()
+
+        msg.linear.x = float(
+
+            action[0]
+
+            * self.metadata["max_linear_speed"]
+        )
+
+        msg.angular.z = float(
+
+            action[1]
+
+            * self.metadata["max_angular_speed"]
+        )
+
+        self.velocity_publisher.publish(msg)
+
+    def publish_action(
+        self,
+        episode_id,
+        step,
+        action,
+    ):
+
+        msg = Float64MultiArray()
+
+        msg.data = [
+
+            float(episode_id),
+
+            float(step),
+
+            float(action[0]),
+
+            float(action[1]),
+        ]
+
+        self.action_publisher.publish(msg)
+
+        self.publish_velocity(action)
+
+    def stop(self):
+
+        self.active = False
+
+        self.cached_action = None
+
+        self.publish_velocity(
+            np.zeros(2)
+        )
+
+    def watchdog(self):
+
+        if not self.active:
+
+            return
+
+        elapsed = (
+
+            time.monotonic()
+
+            - self.last_observation_time
+        )
+
+        if elapsed > self.timeout:
+
+            self.stop()
+
+            self.get_logger().warning(
+                "Observation timeout. "
+                "Velocity command stopped."
+            )
+
+    def observation_callback(self, msg):
+
+        values = np.asarray(
+            msg.data,
+            dtype=np.float64,
+        )
+
+        if values.shape != (15,):
+
+            self.stop()
+
+            return
+
+        if not np.all(np.isfinite(values)):
+
+            self.stop()
+
+            return
+
+        episode_id = int(values[0])
+
+        step = int(values[1])
+
+        terminated = bool(values[2])
+
+        observation = values[3:].astype(
+            np.float32
+        )
+
+        if np.any(np.abs(observation) > 1.001):
+
+            self.stop()
+
+            return
+
+        # A new episode must begin at step zero.
+
+        if episode_id != self.episode_id:
+
+            if step != 0:
+
+                return
+
+            self.episode_id = episode_id
+
+            self.last_step = -1
+
+            self.cached_action = None
+
+            self.selected_skill = None
+
+        # Ignore older messages.
+
+        if step < self.last_step:
+
+            return
+
+        # A repeated observation may request
+        # retransmission of the same action.
+
+        if step == self.last_step:
+
+            if (
+
+                self.active
+
+                and self.cached_action is not None
+
+                and time.monotonic()
+                - self.last_observation_time
+                <= self.timeout
+            ):
+
+                self.publish_action(
+
+                    episode_id,
+
+                    step,
+
+                    self.cached_action,
+                )
+
+            return
+
+        if step != self.last_step + 1:
+
+            self.stop()
+
+            return
+
+        self.last_step = step
+
+        self.last_observation_time = (
+            time.monotonic()
+        )
+
+        if terminated:
+
+            self.stop()
+
+            self.get_logger().info(
+                "Episode completed."
+            )
+
+            return
+
+        try:
+
+            if self.kind == "continuous":
+
+                action = self.predict(
+                    observation
+                )
+
+            else:
+
+                # Select a new skill only when
+                # its trained execution horizon ends.
+
+                if (
+
+                    self.selected_skill is None
+
+                    or step % self.skill_horizon == 0
+                ):
+
+                    self.selected_skill = self.predict(
+                        observation
+                    )
+
+                    self.get_logger().info(
+
+                        f"Step {step}: "
+
+                        f"{self.selected_skill.name}"
+                    )
+
+                # Update the velocity command using
+                # the latest visual observation.
+
+                action = execute_skill(
+
+                    self.selected_skill,
+
+                    observation,
+                )
+
+            if not np.all(np.isfinite(action)):
+
+                raise ValueError(
+                    "Non-finite action."
+                )
+
+            self.cached_action = action.copy()
+
+            self.active = True
+
+            self.publish_action(
+
+                episode_id,
+
+                step,
+
+                action,
+            )
+
+        except Exception as error:
+
+            self.stop()
+
+            self.get_logger().error(
+                f"Inference failed: {error}"
+            )
+
+def main():
+
+    parser = argparse.ArgumentParser()
+
+    parser.add_argument(
+        "--model",
+        required=True,
+    )
+
+    args = parser.parse_args()
+
+    rclpy.init(args=[])
+
+    node = MicroDuckRLPolicyNode(
+        args.model
+    )
+
+    try:
+
+        rclpy.spin(node)
+
+    except KeyboardInterrupt:
+
+        pass
+
+    finally:
+
+        if rclpy.ok():
+
+            node.stop()
+
+        node.destroy_node()
+
+        if rclpy.ok():
+
+            rclpy.shutdown()
+
+if __name__ == "__main__":
+
+    main()
+```
+
+### 5.3. Policy Execution
+
+The node supports both types of high-level policy.
+
+```mermaid
+flowchart TD
+
+    A["Visual Observation"]
+
+    A --> B["ONNX Inference"]
+
+    B --> C{"Policy Type"}
+
+    C -->|Continuous| D["Linear and Angular Action"]
+
+    C -->|Discrete| E["Select Navigation Skill"]
+
+    E --> F["Execute Skill Controller"]
+
+    F --> D
+
+    D --> G["Publish ROS 2 Action"]
+```
+For discrete policies, the selected skill is maintained for the same number of navigation steps used during training.
+
+---
+
+## 6. Connect the MuJoCo Environment to ROS 2
+
+### 6.1. Start ROS Bridge
