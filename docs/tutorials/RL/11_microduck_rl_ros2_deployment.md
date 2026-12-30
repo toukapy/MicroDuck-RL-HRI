@@ -1879,3 +1879,147 @@ export ROS_DOMAIN_ID=42
 ```
 List the available topics:
 
+```bash
+pixi run ros2 topic list
+```
+Expected deployment topics:
+
+```text
+/microduck_hri/observation
+/microduck_hri/action
+/microduck_hri/cmd_vel
+/microduck_hri/status
+```
+Inspect the policy observations:
+
+```bash
+pixi run ros2 topic echo /microduck_hri/observation
+```
+Inspect the normalized policy actions:
+
+```bash
+pixi run ros2 topic echo /microduck_hri/action
+```
+Inspect the physical velocity commands:
+
+```bash
+pixi run ros2 topic echo /microduck_hri/cmd_vel
+```
+Inspect the simulation status:
+
+```bash
+pixi run ros2 topic echo /microduck_hri/status
+```
+
+### 7.1. Test different Target Positions
+
+Execute another episode:
+
+```bash
+run_rl --project "$MICRODUCK_RL" \
+    python "$RL_DIR/deployment/mujoco_rosbridge.py" \
+    --scene "$VISUAL_SCENE" \
+    --motor-policy "$MICRODUCK_POLICY" \
+    --metadata "$RL_DIR/deployment/policies/navigation_policy.json" \
+    --target-x 0.9 \
+    --target-y -0.5
+```
+Use valid target positions within the arena and outside obstacle geometries.
+
+### 7.2. Visualize the ROS 2 Communication Graph
+
+If ´rqt_graph` is installed:
+
+```bash
+pixi run ros2 run rqt_graph rqt_graph
+```
+The graph should show the policy node exchanging observations and actions through ROSBridge.
+
+---
+
+## 8. Deployment Validation
+
+### 8.1. Compare Local and ROS 2 Policy Execution
+
+The deployment should preserve the behavior of the original trained policy.
+
+Compare:
+
+| Execution Mode | Policy Format | Communication |
+| --- | --- | --- |
+| Local inference | SB3 ZIP | Direct Python calls |
+| ROS 2 deployment | ONNX | ROS 2 topics and ROSBridge |
+
+Use identical:
+
+- Target positions.
+- Initial robot states.
+- Motor policy.
+- Camera configuration.
+- Skill horizon.
+- Episode duration.
+
+Record success rate, collision rate and final target distance. USe the evaluation methodology developed in Tutorial 10.
+
+### 8.2. Numerical and Behavioural Validation
+
+| Validation Test | Expected Result |
+| --- | --- |
+| ONNX prediction equivalence | Predictions match SB3 within numerical tolerance |
+| Observation publication | 12 visual features plus message identifiers |
+| Action publication | Two normalized velocity commands |
+| Skill execution | Original trained skill horizon |
+| Communication timeout | Simulation stops advancing |
+| Episode termination | Policy node stops issuing movement commands |
+
+### 8.3. Test the Watchdog
+
+While MicroDuck is navigating, stop the ROS 2 policy node using:
+
+```text
+Ctrl+C
+```
+The MuJoCo bridge should stop advancing after its action timeout.
+
+For a second test, terminate the simulation bridge while leaving the policy node running.
+
+> [!NOTE]
+> The policy node should detect stale observations and publish a zero diagnostic velocity command.
+
+### 8.4. Measure Communication Frequency
+
+```bash
+pixi run ros2 topic hz \
+    /microduck_hri/action
+```
+The intended navigation frequency is approximately 5 Hz. The actual frequency may be lower due to rendering, computation and communication latency.
+
+The observation topic may have a higher measured publication frequency because the bridge retransmits observations while waiting for matching actions.
+
+### 8.5. Record a ROS 2 Bag
+
+ROS 2 bags allow the communication data to be inspected after an experiment.
+
+Start recording before launching the simulator:
+
+```bash
+pixi run ros2 bag record \
+    /microduck_hri/observation \
+    /microduck_hri/action \
+    /microduck_hri/cmd_vel \
+    /microduck_hri/status \
+    -o microduck_rl_deployment
+```
+After the experiment, press `Ctrl+C`. Inspect the recorded bag:
+
+```bash
+pixi run ros2 bag info microduck_rl_deployment
+```
+Recorded bags can be used to analyze observation sequences, policy decisions and communication failures. 
+
+> [!IMPORTANT]
+> Avoid replaying command topics into an active robot controller unintentionally.
+
+---
+
+**MicroDuck-RL-HRI** Open Research and Simulation Framework for Human-Robot Interaction.
