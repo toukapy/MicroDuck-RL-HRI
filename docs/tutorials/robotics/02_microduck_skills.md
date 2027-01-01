@@ -167,3 +167,70 @@ The manifest is especially useful when working with laternative policy sets or d
 
 ## 4. Executing Motor Skills Manually
 
+Before requesting a motor skill, stop keyboard teleoperation and any other controller publishing velocity commands.
+
+Send a zero-velocity command:
+
+```bash
+pixi run ros2 topic pub --once /cmd_vel geometry_msgs/msg/Twist "{}"
+```
+
+#### Terminal 3 - Monitor the current policy
+
+Open another terminal:
+
+```bash
+cd ~/RL_HRI/microduck_ros2
+
+export ROS_DOMAIN_ID=42
+
+pixi run ros2 topic echo /microduck/policy_state
+```
+Keep this terminañ running while testing the motor skills.
+
+### 4.1. Sitting and standing
+
+Request the sitting skill:
+
+```bash
+pixi run ros2 service call /microduck/sit std_srvs/srv/Trigger
+```
+Wait until MicroDuck finishes sitting.
+
+Request the standing skill:
+
+```bash
+pixi run ros2 service call /microduck/stand std_srvs/srv/Trigger
+```
+Observe the policy transitions. A typical sequence is:
+
+```mermaid
+stateDiagram-v2
+
+    [*] --> Walk
+
+    Walk --> Sit: Request sit
+
+    Sit --> Rise: Request stand
+
+    Rise --> Walk: Movement completed
+```
+The `walk` policy can also maintain the robot standing when the velocity command is zero.
+
+### 4.2. Ground-picking skill
+
+Make sure MicroDuck is standing before continuing. Execute:
+
+```bash
+pixi run ros2 service call /microduck/skill/ground_pick std_srvs/srv/Trigger
+```
+MicroDuck should perform its pretrained ground-picking movement. Monitor the policy state during execution.
+
+An expected transition is:
+
+```text
+walk
+ground_pick
+walk
+```
+
