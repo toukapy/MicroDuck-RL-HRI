@@ -780,3 +780,201 @@ The controller therefore includes a configurable settling period before continui
 
 ## 6. Executing Automatic Skill Sequences
 
+Launch the simulation in Terminal 1:
+
+```bash
+cd ~/RL_HRI/microduck_ros2
+
+export ROS_DOMAIN_ID=42
+
+pixi run sim scene:=flat camera:=false
+```
+In Terminal 2, define the location of the controller:
+
+```bash
+export HRI_ROOT="$HOME/RL_HRI"
+
+export SKILL_CONTROLLER="$HRI_ROOT/robotics/python_ros2/skill_controller.py"
+
+export ROS_DOMAIN_ID=42
+
+cd "$HRI_ROOT/microduck_ros2"
+```
+
+### Experiment A - Execute one skill
+
+```bash
+pixi run python "$SKILL_CONTROLLER" ground_pick
+```
+
+### Experiment B - Sitting and standing
+
+```bash
+pixi run python "$SKILL_CONTROLLER" sit stand
+```
+Increase the sitting duration if desired:
+
+```bash
+pixi run python "$SKILL_CONTROLLER" sit stand --sit-hold 5
+```
+
+### Experiment C - Combined behaviour
+
+```bash
+pixi run python "$SKILL_CONTROLLER" ground_pick sit stand
+```
+The controller will request each skill sequentially.
+
+```mermaid
+flowchart TD
+
+    A["Standing"]
+
+    A --> B["Ground Pick"]
+    B --> C["Return to Locomotion Policy"]
+
+    C --> D["Sit"]
+
+    D --> E["Wait"]
+
+    E --> F["Stand Up"]
+
+    F --> G["Return to Locomotion Policy"]
+
+    G --> H["Sequence Completed"]
+```
+Expected terminal output:
+
+```text
+Policy state: walk
+
+Executing skill: ground_pick
+Skill accepted: ground_pick
+Policy state: ground_pick
+Policy state: walk
+
+Executing skill: sit
+Skill accepted: sit
+Policy state: sit
+
+Executing skill: stand
+Skill accepted: stand
+Policy state: rise
+Policy state: walk
+
+Policy transition summary
+...
+```
+The exact messages and execution times depend on the installed policy set and simulation performance.
+
+### Experiment D - Kicking sequence
+
+Restart the simulation using the ball scene:
+
+```bash
+pixi run sim scene:=ball camera:=false
+```
+Execute:
+
+```bash
+pixi run python "$SKILL_CONTROLLER" kick_left kick_right
+```
+
+---
+
+## 7. Evaluating Motor Skills
+
+Evaluating a motor skill requires distinguishing between software execution and physical task success.
+
+### 7.1. Evaluation metrics
+
+| Metric | Description |
+|---|---|
+| Acceptance rate | Percentage of skill requests accepted |
+| Transition success rate | Percentage of trials with the expected policy transitions |
+| Execution time | Time required to observe the expected policy state |
+| Physical success rate | Percentage of trials accomplishing the intended movement or task |
+| Fall rate | Percentage of trials resulting in a fall |
+| Final stability | Ability to maintain a stable posture after execution |
+
+For discrete trials, the physical success rate can be calculated as:
+
+$$
+Success\ Rate =
+\frac{N_{successful\ trials}}{N_{total\ trials}}
+\times 100
+$$
+
+Define what constitutes physical success before beginning the experiments.
+
+For example:
+
+| Skill | Physical success criterion |
+|---|---|
+| Sit | Robot reaches and maintains the sitting posture |
+| Stand | Robot returns to a stable standing posture |
+| Ground pick | Robot completes the intended picking movement without falling |
+| Kick | Robot contacts and displaces the ball |
+| Roulade | Robot completes the rolling motion and recovers |
+
+If the purpose of ground picking is object retrieval, successful grasping must be evaluated separately.
+
+### 7.2. Recording the experiments
+
+Record the main ROS 2 topics using rosbag, if installed:
+
+```bash
+mkdir -p ~/RL_HRI/robotics/recordings
+```
+
+```bash
+pixi run ros2 bag record \
+    -o ~/RL_HRI/robotics/recordings/skills_test_01 \
+    /microduck/policy_state \
+    /microduck/joint_targets \
+    /joint_states \
+    /odom \
+    /imu/data \
+    /cmd_vel \
+    /clock
+```
+Execute the desired motor skill while recording. Press `Crtl+C` to finish the recording. Inspect the recorded data:
+
+```bash
+pixi run ros2 bag info ~/RL_HRI/robotics/recordings/skills_test_01
+```
+Use unique output directory names for subsequent trials.
+
+The `/clock` topic can be used to calculate simulation-time durations independently of wall-clock performance.
+
+### 7.3. Suggested experimental protocol
+
+For each available motor skill:
+
+1. Reset the simulation.
+2. Wait until the robot reaches a valid initial posture.
+3. Start recording.
+4. Execute the motor skill.
+5. Monitor policy transitions.
+6. Check the physical outcome.
+7. Save the results.
+8. Repeat the experiment five times.
+
+Create a results table:
+
+| Skill | Trials | Accepted | Expected transitions | Physical successes | Falls |
+|---|---:|---:|---:|---:|---:|
+| Sit | 5 | | | | |
+| Stand | 5 | | | | |
+| Ground pick | 5 | | | | |
+| Left kick | 5 | | | | |
+| Right kick | 5 | | | | |
+| Roulade | 5 | | | | |
+
+For the stand trials, use a correctly seated initial state rather than the default standing position.
+
+The objective is to identify which motor skills can be reliably reused in more complex robotics applications.
+
+---
+
+**MicroDuck-RL-HRI — Open Research and Simulation Framework**
